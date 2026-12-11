@@ -40,105 +40,120 @@
       "name": "Up Đệ Tử",
       "description": "Tự động treo đệ tử, Buff hồi sinh, Buff đậu thần",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpDeTu.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto UpDeTu"
     },
     {
       "id": "nro-mvbt-mhbt-kilis",
       "name": "Mvbt Mhbt Kilis",
       "description": "Tự động đánh quái MVBT > MHBT > KILIS hoặc GTL",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.Special.1.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto Special 1"
     },
     {
       "id": "nro-up-set-kich-hoat",
       "name": "Up Set Kich Hoạt",
       "description": "Tự động đánh quái treo set kích hoạt, mua/bán/vứt, . . .",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpSKH.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto UpSKH"
     },
     {
       "id": "nro-danh-quai",
       "name": "Đánh Quái",
       "description": "Tự động đánh quái, luyện cấp và nhặt vật phẩm thông minh.",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.DanhQuai.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto DanhQuai"
     },
     {
       "id": "nro-nv-hang-ngay",
       "name": "Nv Hằng Ngày",
       "description": "Tự động thực hiện những nhiệm vụ hằng ngày",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.NVHN.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto NVHN"
     },
     {
       "id": "nro-up-cskb",
       "name": "Up Cskb",
       "description": "Tự động đánh quái nhặt CSKB, giao dịch qua clone khi đủ, . . .",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpCSKB.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto UpCSKB"
     },
     {
       "id": "nro-mo-cskb",
       "name": "Mở Cskb",
       "description": "Tự động mở CSKB, thống kê . . .",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.MoCSKB.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto Mo CSKB"
     },
     {
       "id": "nro-giam-suc-manh",
       "name": "Giảm Sức Mạnh",
       "description": "Giảm sức mạnh bằng Yardrat hoặc Namek hồi sinh . . .",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.GSM.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto GSM"
     },
     {
       "id": "nro-san-boss-hirudegarn",
       "name": "Săn Boss Hirudegarn",
       "description": "Săn trứng Mabu / Bình hút năng lượng.",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.BossHirudegarn.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto BossHirudegarn"
     },
     {
       "id": "nro-san-soi",
       "name": "Săn Sói",
       "description": "Tự động dò sói, ném xương, checkout khi đủ . . .",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.SanSoi.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto San Soi"
     },
     {
       "id": "nro-up-zin",
       "name": "Up Zin",
       "description": "Tự động tạo nhân vật, làm nhiệm vụ sơ sinh và nâng cấp chỉ số cơ bản.",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpZin.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto UpZin"
     },
     {
       "id": "nro-up-yardat",
       "name": "Up Yardat",
       "description": "Tự động úp Yardrat, ôm quái, . . .",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpYardat.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto UpYardrat"
     },
     {
       "id": "nro-bat-kha-thi",
       "name": "Bất Khả Thi",
       "description": "Tự động làm nhiệm vụ BKT.",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.BatKhaThi.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto BatKhaThi"
     },
     {
       "id": "nro-nhiem-vu-map-12k",
       "name": "Nhiệm Vụ Map 12K",
       "description": "Tự động thực hiện các nhiệm vụ bang hội, đến Map 12K.",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.NhiemVu12k.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto NhiemVu12k"
     },
     {
       "id": "nro-nhiem-vu-bo-mong",
       "name": "Nhiệm Vụ Bò Mộng",
       "description": "Tự động thực hiện và hoàn thành các nhiệm vụ bò mộng.",
       "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.NVBM.rar",
-      "section": "Teamobi"
+      "section": "Teamobi",
+      "folder": "[NRO] Auto NVBM"
     }
   ]
 }

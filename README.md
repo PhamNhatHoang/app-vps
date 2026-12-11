@@ -215,6 +215,12 @@ Tải vào tệp `.part` rồi mới đổi tên nguyên khối. Tên tệp lấ
 không lấy từ header của máy chủ: tin vào `Content-Disposition` là để máy chủ
 chọn đường ghi tệp trên máy mình.
 
+Tên thư mục giải nén lấy từ trường `folder` trong danh mục, không lấy từ tên
+kho nén: người dùng muốn thấy `[NRO] Auto UpDeTu` trên Desktop của mình, chứ
+không phải `NRO.Auto.UpDeTu`. Bỏ trống thì lùi về tên kho nén. Giá trị này
+đến từ JSON sửa được nên bị lọc trước khi dùng làm đường ghi — chỉ phần sau
+dấu phân cách cuối được giữ, nên `..\..\Windows\System32` chỉ còn `System32`.
+
 Tệp `.rar`/`.zip`/`.7z` được giải nén nếu máy có sẵn 7-Zip hoặc WinRAR. Rust
 chưa có thư viện giải nén RAR dùng được về mặt giấy phép, nên khi không có
 công cụ, chương trình nói thẳng thay vì để lại một tệp người dùng không mở

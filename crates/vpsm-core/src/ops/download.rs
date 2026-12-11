@@ -257,7 +257,7 @@ pub fn fetch(
     // Đổi tên nguyên khối: tệp mang tên đúng chỉ xuất hiện khi đã tải đủ.
     fsx::rename_atomic(&temp, &target)?;
 
-    let (extracted_to, extract_note) = try_extract(&target, &dir);
+    let (extracted_to, extract_note) = try_extract(&target, &dir, item.folder.as_deref());
 
     // Giải nén xong thì kho nén không còn việc gì để làm, và nó đang nằm
     // trên Desktop của người dùng. Chỉ xóa khi đã giải nén THÀNH CÔNG: thất
@@ -281,7 +281,11 @@ pub fn fetch(
 /// công cụ NRO đều đóng gói .rar. Thay vì cài thêm thư viện, chương trình
 /// dùng 7-Zip hoặc WinRAR nếu máy đã có, và nói thẳng khi không có — tốt hơn
 /// là im lặng để lại một tệp người dùng không mở được.
-fn try_extract(archive: &Path, dir: &Path) -> (Option<PathBuf>, Option<String>) {
+fn try_extract(
+    archive: &Path,
+    dir: &Path,
+    folder: Option<&str>,
+) -> (Option<PathBuf>, Option<String>) {
     let ext = archive
         .extension()
         .and_then(|e| e.to_str())
@@ -292,8 +296,16 @@ fn try_extract(archive: &Path, dir: &Path) -> (Option<PathBuf>, Option<String>) 
         return (None, None);
     }
 
-    let stem = archive.file_stem().unwrap_or_default().to_string_lossy();
-    let out = dir.join(stem.as_ref());
+    // Tên thư mục trong danh mục trước, tên kho nén sau. Người dùng muốn
+    // thấy `[NRO] Auto UpDeTu` trên Desktop, không phải `NRO.Auto.UpDeTu`.
+    let name = folder.and_then(safe_dir_name).unwrap_or_else(|| {
+        archive
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    });
+    let out = dir.join(&name);
 
     let Some(tool) = find_extractor() else {
         return (
@@ -328,6 +340,33 @@ fn try_extract(archive: &Path, dir: &Path) -> (Option<PathBuf>, Option<String>) 
     match proc::run(&tool.path, &argv) {
         Ok(_) => (Some(out), None),
         Err(e) => (None, Some(format!("giải nén thất bại: {e}"))),
+    }
+}
+
+/// Tên thư mục an toàn, dựng từ giá trị trong danh mục.
+///
+/// Danh mục là JSON người dùng sửa được và nằm trong `%ProgramData%`, nên
+/// giá trị ở đó không được phép quyết định ghi vào đâu. Chỉ lấy phần cuối
+/// đường dẫn và loại mọi ký tự có thể đổi hướng ghi tệp; không dùng được thì
+/// trả về `None` để lùi về tên kho nén.
+fn safe_dir_name(raw: &str) -> Option<String> {
+    // Chỉ phần sau dấu phân cách cuối, nên `..\..\Windows` thành `Windows`
+    // và `C:\Windows\System32` thành `System32`.
+    let tail = raw.rsplit(['/', '\\']).next().unwrap_or("");
+
+    let cleaned: String = tail
+        .chars()
+        .filter(|c| !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .filter(|c| !c.is_control())
+        .collect();
+    // Windows cắt bỏ dấu chấm và khoảng trắng ở cuối tên thư mục, nên tự cắt
+    // trước để tên trên màn hình đúng với tên thật trên đĩa.
+    let cleaned = cleaned.trim_matches(['.', ' ']).to_string();
+
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
     }
 }
 
@@ -475,6 +514,39 @@ mod tests {
         assert_eq!(size(40 * 1024), "40 KB");
         assert_eq!(size(3 * 1024 * 1024), "3.0 MB");
         assert_eq!(size(2 * 1024 * 1024 * 1024), "2.0 GB");
+    }
+
+    #[test]
+    fn giu_nguyen_ten_thu_muc_hop_le() {
+        assert_eq!(
+            safe_dir_name("[NRO] Auto UpDeTu").as_deref(),
+            Some("[NRO] Auto UpDeTu"),
+            "dấu ngoặc vuông và khoảng trắng đều hợp lệ trên Windows"
+        );
+        assert_eq!(
+            safe_dir_name("Công cụ NRO").as_deref(),
+            Some("Công cụ NRO"),
+            "tiếng Việt có dấu phải giữ nguyên"
+        );
+    }
+
+    #[test]
+    fn danh_muc_khong_quyet_dinh_duoc_ghi_vao_dau() {
+        // Chỉ phần sau dấu phân cách cuối được dùng, nên không leo thư mục.
+        assert_eq!(
+            safe_dir_name(r"..\..\Windows\System32").as_deref(),
+            Some("System32")
+        );
+        assert_eq!(safe_dir_name("/etc/passwd").as_deref(), Some("passwd"));
+        // Ổ đĩa tuyệt đối mất dấu `:` nên không còn là đường dẫn tuyệt đối.
+        assert_eq!(safe_dir_name(r"C:\Windows").as_deref(), Some("Windows"));
+
+        // Không dựng được tên nào dùng được thì lùi về tên kho nén.
+        assert_eq!(safe_dir_name(""), None);
+        assert_eq!(safe_dir_name(".."), None);
+        assert_eq!(safe_dir_name("   "), None);
+        assert_eq!(safe_dir_name(r"a\"), None);
+        assert_eq!(safe_dir_name("???"), None);
     }
 
     #[test]

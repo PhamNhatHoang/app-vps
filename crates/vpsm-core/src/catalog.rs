@@ -32,6 +32,16 @@ pub struct Item {
     /// Đường dẫn tải, bắt buộc HTTPS.
     pub url: String,
     pub section: Section,
+    /// Tên thư mục khi giải nén.
+    ///
+    /// Bỏ trống thì lấy tên kho nén. Có trường này vì tên tệp phát hành
+    /// (`NRO.Auto.UpDeTu.rar`) không phải cái người dùng muốn thấy trên
+    /// Desktop của mình (`[NRO] Auto UpDeTu`).
+    ///
+    /// Giá trị này đến từ JSON người dùng sửa được, nên lớp giải nén phải
+    /// lọc nó trước khi dùng làm đường ghi — xem `download::safe_dir_name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

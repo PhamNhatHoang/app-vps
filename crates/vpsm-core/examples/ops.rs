@@ -160,6 +160,7 @@ fn main() {
             description: String::new(),
             url: "https://www.rust-lang.org/static/images/favicon-32x32.png".to_string(),
             section: vpsm_core::catalog::Section::Utility,
+            folder: None,
         };
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         match ops::download::fetch(&item, cancel, |p| println!("  {}", p.label())) {
