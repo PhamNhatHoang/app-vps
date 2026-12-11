@@ -24,7 +24,13 @@ export component ToolsPage inherits VerticalLayout {
 
     Card {
         vertical-stretch: 1;
-        title: root.title;
+        // Số mục đi liền tiêu đề chứ không nằm thành một dòng riêng: người
+        // dùng cuộn tới cuối danh sách là để tìm một công cụ, không phải để
+        // đếm xem còn bao nhiêu. Danh sách rỗng thì không hiện "(0)" —
+        // dòng chữ bên dưới đã nói rõ hơn một con số.
+        title: root.rows.length > 0
+            ? root.title + " (" + root.rows.length + ")"
+            : root.title;
         subtitle: root.subtitle;
 
         if root.rows.length == 0: Text {
@@ -36,7 +42,7 @@ export component ToolsPage inherits VerticalLayout {
 
         ListView {
             vertical-stretch: 1;
-            for row in root.rows: Rectangle {
+            for row[i] in root.rows: Rectangle {
                 height: 52px;
                 background: touch.has-hover ? Theme.hover : transparent;
                 border-radius: Theme.radius-sm;
@@ -46,6 +52,22 @@ export component ToolsPage inherits VerticalLayout {
                     padding-left: 6px;
                     padding-right: 6px;
                     spacing: 10px;
+
+                    // Cột số thứ tự: bề rộng cố định và căn phải, nên số có
+                    // hai chữ số không đẩy lệch tên của những dòng còn lại.
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        Text {
+                            width: 20px;
+                            text: i + 1;
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: Theme.text-faint;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
 
                     VerticalLayout {
                         alignment: center;
