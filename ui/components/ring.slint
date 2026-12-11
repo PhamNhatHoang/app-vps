@@ -1,0 +1,45 @@
+import { Theme } from "../theme.slint";
+
+// Vòng cung tiến độ. Vẽ bằng Path nên software renderer xử lý được,
+// không cần GPU.
+export component Ring inherits Rectangle {
+    in property <float> progress: 0.0;      // 0.0 .. 1.0
+    in property <brush> fill: Theme.primary;
+    in property <brush> track: Theme.track;
+
+    // Chặn trên dưới 1.0: cung 360° trùng điểm đầu/cuối sẽ không vẽ ra gì.
+    private property <float> p: Math.max(0.0, Math.min(0.999, root.progress));
+    private property <angle> sweep: p * 360deg;
+
+    // Vòng nền
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: root.track;
+        stroke-width: 7px;
+        MoveTo { x: 50; y: 8; }
+        ArcTo { x: 50; y: 92; radius-x: 42; radius-y: 42; sweep: true; }
+        ArcTo { x: 50; y: 8;  radius-x: 42; radius-y: 42; sweep: true; }
+    }
+
+    // Cung giá trị — bỏ qua khi quá nhỏ để tránh đốm nhiễu
+    if p > 0.004: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: root.fill;
+        stroke-width: 7px;
+        MoveTo { x: 50; y: 8; }
+        ArcTo {
+            x: 50 + 42 * Math.sin(root.sweep);
+            y: 50 - 42 * Math.cos(root.sweep);
+            radius-x: 42;
+            radius-y: 42;
+            sweep: true;
+            large-arc: root.p > 0.5;
+        }
+    }
+}

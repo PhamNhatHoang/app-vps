@@ -1,0 +1,21 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// Ô icon nền màu đặc, icon trắng — tương phản tối đa nên sắc nét ở cỡ nhỏ.
+export component IconBox inherits Rectangle {
+    in property <brush> accent: Theme.primary;
+    in property <string> icon;
+    in property <length> box: 24px;
+
+    width: root.box;
+    height: root.box;
+    border-radius: root.box * 0.32;
+    background: root.accent;
+
+    Icon {
+        name: root.icon;
+        tint: #FFFFFF;
+        cut: root.accent;
+        size: root.box * 0.60;
+    }
+}

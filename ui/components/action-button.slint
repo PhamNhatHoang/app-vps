@@ -1,0 +1,48 @@
+import { Theme } from "../theme.slint";
+import { IconBox } from "icon-box.slint";
+
+export component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <brush> accent: Theme.primary;
+    in property <bool> danger: false;
+    // Thao tác đang chạy: nút mờ đi và không nhận thêm cú nhấp nào nữa, nên
+    // không thể vô tình chạy hai lần cùng lúc.
+    in property <bool> busy: false;
+    callback clicked();
+
+    height: 38px;
+    border-radius: Theme.radius-sm;
+    border-width: 1px;
+    border-color: (touch.has-hover && !root.busy) ? root.accent : Theme.border;
+    background: root.busy ? Theme.hover
+              : touch.has-hover ? Theme.hover
+              : Theme.card-bg;
+    opacity: root.busy ? 0.55 : 1.0;
+
+    touch := TouchArea {
+        enabled: !root.busy;
+        mouse-cursor: root.busy ? MouseCursor.default : MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: center;
+            IconBox { accent: root.accent; icon: root.icon; box: 23px; }
+        }
+
+        Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.danger ? Theme.red : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

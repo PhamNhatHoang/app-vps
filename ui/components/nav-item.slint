@@ -1,0 +1,51 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+export component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 31px;
+    border-radius: Theme.radius-sm;
+    background: root.active ? Theme.primary-soft : (touch.has-hover ? Theme.hover : transparent);
+
+    // Vạch chỉ báo mục đang chọn
+    if root.active: Rectangle {
+        x: 0;
+        width: 3px;
+        height: 16px;
+        border-radius: 2px;
+        background: Theme.primary;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 9px;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                name: root.icon;
+                tint: root.active ? Theme.primary : Theme.text-faint;
+                cut: root.active ? Theme.primary-soft : Theme.sidebar-bg;
+                size: 15px;
+            }
+        }
+
+        Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: root.active ? 700 : 500;
+            color: root.active ? Theme.primary : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

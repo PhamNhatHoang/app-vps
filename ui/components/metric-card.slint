@@ -1,0 +1,93 @@
+import { Theme } from "../theme.slint";
+import { Ring } from "ring.slint";
+
+export component MetricCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> caption;
+    in property <float> progress;
+    in property <brush> accent: Theme.primary;
+    in property <string> badge;
+    in property <brush> badge-color: Theme.red;
+
+    background: Theme.card-bg;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    // Kích thước thẻ cố định, không phụ thuộc độ dài chữ bên trong:
+    // ba thẻ luôn chia đều bề rộng và cao bằng nhau, chữ dài thì rút gọn.
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    min-height: 80px;
+    max-height: 80px;
+
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: 11px;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Ring {
+                width: 44px;
+                height: 44px;
+                progress: root.progress;
+                fill: root.accent;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+
+            HorizontalLayout {
+                spacing: 5px;
+                alignment: start;
+
+                Text {
+                    text: root.label;
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.badge != "": Rectangle {
+                    background: Theme.red-soft;
+                    border-radius: 7px;
+                    height: 15px;
+                    width: badge-text.preferred-width + 12px;
+                    badge-text := Text {
+                        text: root.badge;
+                        font-size: 9px;
+                        font-weight: 700;
+                        color: root.badge-color;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Text {
+                text: root.value;
+                font-size: 18px;
+                font-weight: 800;
+                color: Theme.text;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.caption;
+                font-size: 10px;
+                color: Theme.text-faint;
+                overflow: elide;
+            }
+        }
+    }
+}

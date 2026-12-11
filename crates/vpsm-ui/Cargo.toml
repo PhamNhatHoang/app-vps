@@ -1,0 +1,16 @@
+[package]
+name = "vpsm-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+crossbeam-channel = "0.5.17"
+slint = { version = "1.13.1", default-features = false, features = ["compat-1-2", "backend-winit", "renderer-software", "std"] }
+vpsm-core = { path = "../vpsm-core" }
+
+[build-dependencies]
+embed-manifest = "1.5.1"
+slint-build = "1.13.1"

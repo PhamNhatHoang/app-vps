@@ -1,0 +1,54 @@
+//! Các thao tác có tác động lên hệ thống.
+//!
+//! Mỗi hàm ở đây trả về một `Outcome` mô tả kết quả bằng tiếng Việt, đã sẵn
+//! sàng để ghi vào nhật ký và hiển thị trên thanh trạng thái. Lớp giao diện
+//! không bao giờ phải tự diễn giải mã lỗi Win32.
+
+pub mod power;
+pub mod ram;
+pub mod restart;
+pub mod temp;
+pub mod timesync;
+
+use crate::audit::Category;
+
+/// Kết quả một thao tác, đã diễn giải thành câu hoàn chỉnh.
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    pub ok: bool,
+    pub category: Category,
+    /// Câu mô tả việc đã xảy ra, ví dụ `Tối ưu RAM: giải phóng 412 MB`.
+    pub message: String,
+}
+
+impl Outcome {
+    pub fn ok(category: Category, message: impl Into<String>) -> Self {
+        Self {
+            ok: true,
+            category,
+            message: message.into(),
+        }
+    }
+
+    pub fn fail(category: Category, message: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            category,
+            message: message.into(),
+        }
+    }
+
+    /// Gói một `Result` thành `Outcome`: thành công giữ nguyên câu mô tả,
+    /// thất bại ghép tiền tố thao tác với nguyên nhân thật.
+    pub fn from_result(
+        category: Category,
+        label: &str,
+        result: crate::error::Result<String>,
+    ) -> Self {
+        match result {
+            Ok(detail) if detail.is_empty() => Self::ok(category, label.to_string()),
+            Ok(detail) => Self::ok(category, format!("{label}: {detail}")),
+            Err(e) => Self::fail(category, format!("{label} thất bại — {e}")),
+        }
+    }
+}

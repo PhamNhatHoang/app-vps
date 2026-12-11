@@ -1,0 +1,105 @@
+import { Theme } from "../theme.slint";
+
+// Hộp xác nhận cho các thao tác không hoàn tác được.
+//
+// Khởi động lại máy chủ chỉ cách một cú nhấp là quá gần: phiên RDP của người
+// dùng đứt ngay lập tức. Lớp phủ này chặn toàn bộ cửa sổ phía dưới nên không
+// thể bấm nhầm tiếp vào thứ gì khác trong lúc đang hỏi.
+export component ConfirmDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm-label: "Đồng ý";
+    in property <string> cancel-label: "Hủy";
+    in property <bool> danger: true;
+
+    callback confirmed();
+    callback cancelled();
+
+    visible: root.open;
+    background: #0F172ACC;
+
+    // Nuốt mọi thao tác chuột xuống phần giao diện bên dưới.
+    TouchArea {
+        clicked => { root.cancelled(); }
+    }
+
+    Rectangle {
+        width: min(340px, parent.width - 40px);
+        height: box.preferred-height;
+        background: Theme.card-bg;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        // Chặn cú nhấp lọt xuống lớp phủ phía sau (sẽ bị hiểu là "Hủy").
+        TouchArea { }
+
+        box := VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+
+            Text {
+                text: root.title;
+                font-size: 14px;
+                font-weight: 800;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: root.message;
+                font-size: 11px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+
+            Rectangle { height: 4px; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+
+                Rectangle {
+                    width: cancel-text.preferred-width + 28px;
+                    height: 31px;
+                    border-radius: Theme.radius-sm;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: cancel-touch.has-hover ? Theme.hover : Theme.card-bg;
+                    cancel-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.cancelled(); }
+                    }
+                    cancel-text := Text {
+                        text: root.cancel-label;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    width: confirm-text.preferred-width + 28px;
+                    height: 31px;
+                    border-radius: Theme.radius-sm;
+                    background: root.danger
+                        ? (confirm-touch.has-hover ? #DC2626 : Theme.red)
+                        : (confirm-touch.has-hover ? #1D4ED8 : Theme.primary);
+                    confirm-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.confirmed(); }
+                    }
+                    confirm-text := Text {
+                        text: root.confirm-label;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: #FFFFFF;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
