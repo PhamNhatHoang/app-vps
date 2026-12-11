@@ -56,9 +56,7 @@ pub fn get() -> Result<Lockout> {
     let mut ptr: *mut u8 = std::ptr::null_mut();
     let status = unsafe { NetUserModalsGet(PCWSTR::null(), 3, &mut ptr) };
     if status != 0 || ptr.is_null() {
-        return Err(CoreError::other(
-            "Không đọc được chính sách khóa tài khoản",
-        ));
+        return Err(CoreError::other("Không đọc được chính sách khóa tài khoản"));
     }
 
     let info = unsafe { *(ptr as *const USER_MODALS_INFO_3) };

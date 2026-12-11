@@ -15,9 +15,8 @@ use crate::winstr::wide;
 use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::System::Services::{
-    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, StartServiceW,
-    SC_HANDLE, SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
-    SERVICE_STATUS,
+    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, StartServiceW, SC_HANDLE,
+    SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_STATUS,
 };
 
 const SERVICE_NAME: &str = "W32Time";
@@ -72,9 +71,7 @@ fn ensure_time_service() -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Err(CoreError::other(
-        "Dịch vụ Windows Time không khởi động kịp",
-    ))
+    Err(CoreError::other("Dịch vụ Windows Time không khởi động kịp"))
 }
 
 fn service_running(service: &ScHandle) -> Result<bool> {
@@ -105,7 +102,16 @@ pub fn resync() -> Result<String> {
 ///
 /// Chỉ dùng để hiển thị nên thất bại không phải lỗi — trả về `None`.
 fn offset_text() -> Option<String> {
-    let out = proc::run_system32("w32tm.exe", &["/stripchart", "/computer:time.windows.com", "/samples:1", "/dataonly"]).ok()?;
+    let out = proc::run_system32(
+        "w32tm.exe",
+        &[
+            "/stripchart",
+            "/computer:time.windows.com",
+            "/samples:1",
+            "/dataonly",
+        ],
+    )
+    .ok()?;
     // Dòng dữ liệu có dạng `09:48:26, +00.0123456s`
     let line = out.lines().find(|l| l.contains('s') && l.contains(','))?;
     let offset = line.split(',').nth(1)?.trim();

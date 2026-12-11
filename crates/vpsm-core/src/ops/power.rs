@@ -37,9 +37,9 @@ pub fn active_scheme() -> Result<GUID> {
     // Buffer do Windows cấp phát bằng LocalAlloc; phải trả lại.
     let guid = unsafe { *ptr };
     unsafe {
-        let _ = windows::Win32::Foundation::LocalFree(Some(
-            windows::Win32::Foundation::HLOCAL(ptr as *mut core::ffi::c_void),
-        ));
+        let _ = windows::Win32::Foundation::LocalFree(Some(windows::Win32::Foundation::HLOCAL(
+            ptr as *mut core::ffi::c_void,
+        )));
     }
     Ok(guid)
 }

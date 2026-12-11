@@ -61,7 +61,8 @@ impl CpuSampler {
                 let idle = cur.idle - prev.idle;
                 if total > 0 && idle <= total {
                     let busy = total - idle;
-                    self.last_value = ((busy as f64 * 100.0) / total as f64).clamp(0.0, 100.0) as f32;
+                    self.last_value =
+                        ((busy as f64 * 100.0) / total as f64).clamp(0.0, 100.0) as f32;
                 }
             }
         }

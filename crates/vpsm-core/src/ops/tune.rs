@@ -14,8 +14,7 @@ use crate::ops::{power, service};
 use crate::proc;
 use crate::registry::{self, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
-const REG_VISUAL_FX: &str =
-    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects";
+const REG_VISUAL_FX: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects";
 const REG_POWER: &str = r"SYSTEM\CurrentControlSet\Control\Power";
 
 /// Một mục tinh chỉnh.
@@ -123,7 +122,8 @@ impl Tune {
 
             Tune::VisualEffects => {
                 // 2 = "Điều chỉnh để có hiệu suất tốt nhất" trong Windows.
-                let v = registry::read_u32_or(HKEY_CURRENT_USER, REG_VISUAL_FX, "VisualFXSetting", 0);
+                let v =
+                    registry::read_u32_or(HKEY_CURRENT_USER, REG_VISUAL_FX, "VisualFXSetting", 0);
                 Status {
                     tune: *self,
                     applied: v == 2,
@@ -142,8 +142,7 @@ impl Tune {
                 match service::query_optional(name) {
                     Some(state) => Status {
                         tune: *self,
-                        applied: state.start_type == service::StartType::Disabled
-                            && !state.running,
+                        applied: state.start_type == service::StartType::Disabled && !state.running,
                         detail: state.summary(),
                         available: true,
                     },
@@ -152,7 +151,8 @@ impl Tune {
             }
 
             Tune::Hibernate => {
-                let on = registry::read_u32_or(HKEY_LOCAL_MACHINE, REG_POWER, "HibernateEnabled", 0);
+                let on =
+                    registry::read_u32_or(HKEY_LOCAL_MACHINE, REG_POWER, "HibernateEnabled", 0);
                 Status {
                     tune: *self,
                     applied: on == 0,

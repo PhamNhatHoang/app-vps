@@ -163,19 +163,32 @@ mod tests {
 
     #[test]
     fn tru_thoi_gian_qua_ranh_gioi_nam() {
-        assert_eq!(t(2027, 1, 1, 0, 0).minutes_since(&t(2026, 12, 31, 23, 0)), 60);
+        assert_eq!(
+            t(2027, 1, 1, 0, 0).minutes_since(&t(2026, 12, 31, 23, 0)),
+            60
+        );
     }
 
     #[test]
     fn tinh_dung_nam_nhuan() {
         // 2024 nhuận nên có 29/02; 2100 thì không.
-        assert_eq!(t(2024, 3, 1, 0, 0).minutes_since(&t(2024, 2, 28, 0, 0)), 2 * 24 * 60);
-        assert_eq!(t(2100, 3, 1, 0, 0).minutes_since(&t(2100, 2, 28, 0, 0)), 24 * 60);
+        assert_eq!(
+            t(2024, 3, 1, 0, 0).minutes_since(&t(2024, 2, 28, 0, 0)),
+            2 * 24 * 60
+        );
+        assert_eq!(
+            t(2100, 3, 1, 0, 0).minutes_since(&t(2100, 2, 28, 0, 0)),
+            24 * 60
+        );
     }
 
     #[test]
     fn sap_xep_theo_thu_tu_thoi_gian() {
-        let mut v = vec![t(2026, 1, 5, 0, 0), t(2026, 12, 1, 0, 0), t(2025, 6, 1, 0, 0)];
+        let mut v = [
+            t(2026, 1, 5, 0, 0),
+            t(2026, 12, 1, 0, 0),
+            t(2025, 6, 1, 0, 0),
+        ];
         v.sort();
         assert_eq!(v[0].year, 2025);
         assert_eq!(v[2].month, 12);

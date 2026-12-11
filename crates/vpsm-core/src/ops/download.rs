@@ -278,7 +278,10 @@ fn try_extract(archive: &Path, dir: &Path) -> (Option<PathBuf>, Option<String>) 
     let Some(tool) = find_extractor() else {
         return (
             None,
-            Some("máy chưa có 7-Zip hoặc WinRAR để giải nén, hãy cài 7-Zip ở tab Tiện ích".to_string()),
+            Some(
+                "máy chưa có 7-Zip hoặc WinRAR để giải nén, hãy cài 7-Zip ở tab Tiện ích"
+                    .to_string(),
+            ),
         );
     };
 
@@ -322,9 +325,15 @@ struct Extractor {
 fn find_extractor() -> Option<Extractor> {
     let candidates: [(&str, ExtractorKind); 4] = [
         (r"C:\Program Files\7-Zip\7z.exe", ExtractorKind::SevenZip),
-        (r"C:\Program Files (x86)\7-Zip\7z.exe", ExtractorKind::SevenZip),
+        (
+            r"C:\Program Files (x86)\7-Zip\7z.exe",
+            ExtractorKind::SevenZip,
+        ),
         (r"C:\Program Files\WinRAR\WinRAR.exe", ExtractorKind::WinRar),
-        (r"C:\Program Files (x86)\WinRAR\WinRAR.exe", ExtractorKind::WinRar),
+        (
+            r"C:\Program Files (x86)\WinRAR\WinRAR.exe",
+            ExtractorKind::WinRar,
+        ),
     ];
     for (path, kind) in candidates {
         let p = PathBuf::from(path);
@@ -350,20 +359,29 @@ mod tests {
     #[test]
     fn lay_ten_tep_tu_duong_dan() {
         assert_eq!(safe_file_name("https://a.com/b/tool.rar", "x"), "tool.rar");
-        assert_eq!(safe_file_name("https://a.com/b/tool.rar?v=2", "x"), "tool.rar");
+        assert_eq!(
+            safe_file_name("https://a.com/b/tool.rar?v=2", "x"),
+            "tool.rar"
+        );
     }
 
     #[test]
     fn khong_cho_duong_dan_dieu_khien_noi_ghi_tep() {
         // Chỉ phần sau dấu `/` cuối được dùng, nên không leo lên thư mục cha.
-        assert_eq!(safe_file_name("https://a.com/../../windows/system32/a.exe", "x"), "a.exe");
+        assert_eq!(
+            safe_file_name("https://a.com/../../windows/system32/a.exe", "x"),
+            "a.exe"
+        );
         // Ký tự Windows cấm bị loại bỏ.
         assert_eq!(safe_file_name("https://a.com/a:b*c.exe", "x"), "abc.exe");
         // Phần truy vấn bị cắt trước khi lọc, nên `?` không còn trong tên.
         assert_eq!(safe_file_name("https://a.com/t.rar?k=v&x=1", "x"), "t.rar");
         // Đường dẫn không có phần tên dùng được thì lùi về id.
         assert_eq!(safe_file_name("https://a.com/", "cong-cu"), "cong-cu.bin");
-        assert_eq!(safe_file_name("https://a.com/...", "cong-cu"), "cong-cu.bin");
+        assert_eq!(
+            safe_file_name("https://a.com/...", "cong-cu"),
+            "cong-cu.bin"
+        );
     }
 
     #[test]
@@ -376,9 +394,15 @@ mod tests {
 
     #[test]
     fn ti_le_tien_trinh_khong_vuot_qua_mot() {
-        let p = Progress { downloaded: 150, total: Some(100) };
+        let p = Progress {
+            downloaded: 150,
+            total: Some(100),
+        };
         assert_eq!(p.ratio(), 1.0);
-        let unknown = Progress { downloaded: 150, total: None };
+        let unknown = Progress {
+            downloaded: 150,
+            total: None,
+        };
         assert_eq!(unknown.ratio(), 0.0);
     }
 }

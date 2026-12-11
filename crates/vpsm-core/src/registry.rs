@@ -70,15 +70,8 @@ pub fn write_u32(root: HKEY, subkey: &str, value: &str, data: u32) -> Result<()>
     let key = open_write(root, subkey)?;
     let name = wide(value);
     let bytes = data.to_le_bytes();
-    let status = unsafe {
-        RegSetValueExW(
-            key.0,
-            PCWSTR(name.as_ptr()),
-            None,
-            REG_DWORD,
-            Some(&bytes),
-        )
-    };
+    let status =
+        unsafe { RegSetValueExW(key.0, PCWSTR(name.as_ptr()), None, REG_DWORD, Some(&bytes)) };
     if status.is_err() {
         return Err(CoreError::other(format!(
             "Không ghi được giá trị {value} vào registry"
@@ -183,4 +176,3 @@ pub fn read_u32_or(root: HKEY, subkey: &str, value: &str, default: u32) -> u32 {
 pub fn read_string_or_empty(root: HKEY, subkey: &str, value: &str) -> String {
     read_string(root, subkey, value).unwrap_or_default()
 }
-

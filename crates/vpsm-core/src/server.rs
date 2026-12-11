@@ -89,7 +89,8 @@ pub fn username() -> String {
 /// `ProductName` trong registry vẫn ghi "Windows 10" trên Windows 11 — đây là
 /// hành vi đã biết của Microsoft. Phải dựa vào số build (>= 22000) để phân biệt.
 pub fn os_name() -> String {
-    let product = registry::read_string_or_empty(HKEY_LOCAL_MACHINE, REG_CURRENT_VERSION, "ProductName");
+    let product =
+        registry::read_string_or_empty(HKEY_LOCAL_MACHINE, REG_CURRENT_VERSION, "ProductName");
     if product.is_empty() {
         return "Windows".to_string();
     }
