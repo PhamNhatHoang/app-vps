@@ -4,10 +4,17 @@
 //! sàng để ghi vào nhật ký và hiển thị trên thanh trạng thái. Lớp giao diện
 //! không bao giờ phải tự diễn giải mã lỗi Win32.
 
+pub mod eventlog;
+pub mod firewall;
+pub mod lockout;
 pub mod power;
 pub mod ram;
+pub mod rdp;
 pub mod restart;
+pub mod security;
+pub mod service;
 pub mod temp;
+pub mod tune;
 pub mod timesync;
 
 use crate::audit::Category;

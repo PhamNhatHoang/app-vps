@@ -60,6 +60,55 @@ fn main() {
         println!("\n(bỏ qua dọn temp — thêm --clean-temp để chạy thật)");
     }
 
+    println!("\n== TỐI ƯU (trạng thái hiện tại) ==");
+    for st in ops::tune::status_all() {
+        println!(
+            "  [{}] {:<32} {}",
+            if st.applied { "x" } else { " " },
+            st.tune.title(),
+            if st.available { st.detail } else { format!("({})", st.detail) }
+        );
+    }
+
+    println!("\n== RDP ==");
+    let rdp = ops::rdp::status();
+    println!("  Cổng          : {}", rdp.port);
+    println!("  NLA           : {}", rdp.nla_label());
+    println!("  Remote Desktop: {}", if rdp.enabled { "đang bật" } else { "đang tắt" });
+
+    println!("\n== KHÓA TÀI KHOẢN ==");
+    match ops::lockout::get() {
+        Ok(l) => println!("  {}", l.summary()),
+        Err(e) => println!("  Lỗi: {e}"),
+    }
+
+    println!("\n== DANH SÁCH IP ĐÃ CHẶN ==");
+    let list = vpsm_core::blocklist::BlockList::load();
+    if list.is_empty() {
+        println!("  (trống)");
+    }
+    for e in list.all().iter().take(10) {
+        println!("  {} · {} · {}", e.ip, e.at.dm_hm(), e.reason);
+    }
+
+    println!("\n== ĐĂNG NHẬP GẦN ĐÂY ==");
+    let (logins, warning) = ops::eventlog::recent_logins(10);
+    if let Some(w) = warning {
+        println!("  ! {w}");
+    }
+    if logins.is_empty() {
+        println!("  (không có bản ghi nào)");
+    }
+    for e in &logins {
+        println!(
+            "  {} {:<7} {:<16} {}",
+            e.at.dm_hm(),
+            if e.success { "OK" } else { "SAI" },
+            e.ip_label(),
+            e.username
+        );
+    }
+
     if has("--sync-time") {
         println!("\n== ĐỒNG BỘ GIỜ ==");
         match ops::timesync::resync() {

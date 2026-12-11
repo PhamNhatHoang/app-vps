@@ -6,6 +6,7 @@
 //! chương trình.
 
 pub mod audit;
+pub mod blocklist;
 pub mod error;
 pub mod fsx;
 pub mod log;

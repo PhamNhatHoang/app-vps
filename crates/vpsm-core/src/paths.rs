@@ -69,6 +69,10 @@ pub fn activity_file() -> PathBuf {
     state_dir().join("activity.json")
 }
 
+pub fn blocked_ips_file() -> PathBuf {
+    state_dir().join("blocked-ips.json")
+}
+
 pub fn log_file() -> PathBuf {
     state_dir().join("vpsmanager.log")
 }

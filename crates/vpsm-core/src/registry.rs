@@ -8,7 +8,8 @@ use crate::error::{CoreError, Result};
 use crate::winstr::{from_wide, wide};
 use windows::core::PCWSTR;
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, KEY_READ, REG_VALUE_TYPE,
+    RegCloseKey, RegCreateKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, KEY_READ,
+    KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
 
 pub use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -33,6 +34,75 @@ fn open_read(root: HKEY, subkey: &str) -> Result<KeyHandle> {
         RegOpenKeyExW(root, PCWSTR(sub.as_ptr()), None, KEY_READ, &mut key).ok()?;
     }
     Ok(KeyHandle(key))
+}
+
+/// Mở khóa để ghi, tạo mới nếu chưa có.
+///
+/// Dùng `RegCreateKeyExW` chứ không phải `RegOpenKeyExW`: một số khóa chính
+/// sách chỉ xuất hiện sau khi được đặt lần đầu, nên mở-để-ghi thuần túy sẽ
+/// thất bại ở đúng những máy cần cấu hình nhất.
+fn open_write(root: HKEY, subkey: &str) -> Result<KeyHandle> {
+    let sub = wide(subkey);
+    let mut key = HKEY::default();
+    let status = unsafe {
+        RegCreateKeyExW(
+            root,
+            PCWSTR(sub.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut key,
+            None,
+        )
+    };
+    if status.is_err() {
+        // Ghi registry máy luôn đòi quyền admin; đó là nguyên nhân gần như
+        // duy nhất ở đây nên báo đúng thứ người dùng cần làm.
+        return Err(CoreError::NeedAdmin);
+    }
+    Ok(KeyHandle(key))
+}
+
+/// Ghi giá trị REG_DWORD.
+pub fn write_u32(root: HKEY, subkey: &str, value: &str, data: u32) -> Result<()> {
+    let key = open_write(root, subkey)?;
+    let name = wide(value);
+    let bytes = data.to_le_bytes();
+    let status = unsafe {
+        RegSetValueExW(
+            key.0,
+            PCWSTR(name.as_ptr()),
+            None,
+            REG_DWORD,
+            Some(&bytes),
+        )
+    };
+    if status.is_err() {
+        return Err(CoreError::other(format!(
+            "Không ghi được giá trị {value} vào registry"
+        )));
+    }
+    Ok(())
+}
+
+/// Ghi giá trị REG_SZ.
+pub fn write_string(root: HKEY, subkey: &str, value: &str, data: &str) -> Result<()> {
+    let key = open_write(root, subkey)?;
+    let name = wide(value);
+    // REG_SZ lưu UTF-16 kèm ký tự NUL kết thúc; thiếu NUL thì nhiều trình đọc
+    // sẽ đọc lố sang vùng nhớ kế tiếp.
+    let data_w = wide(data);
+    let bytes: Vec<u8> = data_w.iter().flat_map(|c| c.to_le_bytes()).collect();
+    let status =
+        unsafe { RegSetValueExW(key.0, PCWSTR(name.as_ptr()), None, REG_SZ, Some(&bytes)) };
+    if status.is_err() {
+        return Err(CoreError::other(format!(
+            "Không ghi được giá trị {value} vào registry"
+        )));
+    }
+    Ok(())
 }
 
 /// Đọc giá trị REG_SZ / REG_EXPAND_SZ.
@@ -114,7 +184,3 @@ pub fn read_string_or_empty(root: HKEY, subkey: &str, value: &str) -> String {
     read_string(root, subkey, value).unwrap_or_default()
 }
 
-#[allow(dead_code)]
-fn _assert_error_convertible(e: windows::core::Error) -> CoreError {
-    e.into()
-}
