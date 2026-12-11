@@ -39,9 +39,16 @@ const CHUNK: usize = 64 * 1024;
 fn install_crypto_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        // rustls đánh dấu `ring` là lỗi thời vì chưa có thuật toán kháng
+        // lượng tử. Đổi lấy aws-lc-rs thì mọi máy build phải có cmake và một
+        // chuỗi công cụ C — cái giá đó không đáng cho một chương trình chỉ
+        // tải tệp qua HTTPS, và `ring` vẫn xác thực chứng chỉ đầy đủ. Xem
+        // lại khi nào TLS kháng lượng tử trở thành yêu cầu thật.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
         // Thất bại ở đây chỉ có một nguyên nhân: đã có nhà cung cấp khác
         // được đăng ký trước, và như vậy là đã đạt mục đích.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = provider.install_default();
     });
 }
 
