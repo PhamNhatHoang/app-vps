@@ -23,9 +23,17 @@ vấn đề không sửa được bằng cách vá:
 ```
 crates/
   vpsm-core/   Toàn bộ thao tác hệ thống. Không phụ thuộc thư viện giao diện.
+    ops/       Mỗi tệp một nhóm thao tác: ram, temp, rdp, firewall, tune…
   vpsm-ui/     Giao diện Slint. Chỉ hiển thị và chuyển tiếp sự kiện.
-ui/            Tệp .slint (bố cục, component, bảng màu)
+ui/
+  app.slint       Khung cửa sổ: thanh bên, tiêu đề, thanh trạng thái
+  globals.slint   Dữ liệu và sự kiện của từng tab
+  pages/          Một tệp mỗi tab
+  components/     Thành phần dùng lại: Card, Button, Toggle, TextField…
 ```
+
+Dữ liệu mỗi tab nằm trong một `global` riêng thay vì nhồi hết vào cửa sổ: đọc
+một tệp trang là thấy đủ những gì nó phụ thuộc.
 
 Ranh giới này là có chủ đích: phần nguy hiểm nhất của chương trình (registry,
 tài khoản, firewall) nằm ở nơi có thể kiểm thử mà không cần bật cửa sổ, và việc
@@ -63,7 +71,17 @@ dùng đã xác nhận.
 Bản debug chạy ở mức `asInvoker` để không bật UAC mỗi lần build thử; chỉ bản
 release mới nhúng `requireAdministrator`.
 
-## Thao tác đã nối
+## Các tab
+
+| Tab | Nội dung |
+|---|---|
+| Tổng quan | CPU/RAM/đĩa theo thời gian thực, thông tin máy chủ, sáu thao tác nhanh, nhật ký hoạt động |
+| Tối ưu | Năm mục tinh chỉnh Windows cho máy cấu hình thấp |
+| Bảo mật & RDP | Cổng RDP, NLA, tự khóa tài khoản, danh sách IP chặn, nhật ký đăng nhập |
+| Tiện ích | Tải phần mềm thường dùng từ trang chủ nhà phát hành |
+| NRO Teamobi / NRO Băng | Tải công cụ hỗ trợ |
+
+### Thao tác nhanh (tab Tổng quan)
 
 | Thao tác | Cách làm | Cần Administrator |
 |---|---|---|
@@ -91,7 +109,61 @@ Vài quyết định đáng nói:
 Mọi kết quả — thành công hay thất bại, kèm nguyên nhân thật — đều đi vào nhật
 ký kiểm toán và hiện ngay trên giao diện.
 
+### Tab Tối ưu
+
+Năm mục: sơ đồ nguồn Hiệu năng cao, tắt hiệu ứng giao diện, tắt SysMain, tắt
+Windows Search, tắt ngủ đông.
+
+Mỗi mục đọc trạng thái THẬT từ hệ thống và đọc lại sau mỗi lần gạt, kể cả khi
+thao tác thất bại — công tắc trên màn hình phải phản ánh hệ thống, không phản
+ánh ý định của người bấm. Mọi mục đều đảo ngược được.
+
+Windows Update, Defender và Firewall cố ý không có mặt ở đây. Bản tiền nhiệm
+tắt chúng cho "nhẹ máy" và biến VPS thành mục tiêu dễ — đó là cái giá không ai
+nói với người dùng.
+
+### Tab Bảo mật & RDP
+
+| Chức năng | Cách làm |
+|---|---|
+| Đổi cổng RDP | Ghi registry + quy tắc tường lửa, **mở tường lửa trước** |
+| Bật NLA | `UserAuthentication=1`. Không có đường tắt NLA |
+| Tự khóa tài khoản | `NetUserModalsSet`, mặc định khóa 30 phút sau 10 lần sai |
+| Chặn / bỏ chặn IP | Quy tắc `netsh` mang tiền tố `VPSManager_` |
+| Quét & chặn tự động | Đọc sự kiện 4625, chặn IP sai quá 5 lần trong 30 phút |
+| Nhật ký đăng nhập | Sự kiện 4625 (thất bại) và 21/25 (phiên RDP) |
+
+**Bản cũ tắt NLA mỗi lần khởi động** — đặt `UserAuthentication=0`,
+`SecurityLayer=0` và `AllowEncryptionOracle=2`, tức bật lại CVE-2018-0886 — để
+máy khách đời cũ kết nối được. Bản này chỉ cho BẬT NLA. Nếu một máy khách
+không vào được, câu trả lời đúng là cập nhật máy khách, không phải hạ bảo mật
+của máy chủ.
+
+Đọc sự kiện 4625 cần quyền Administrator. Thiếu quyền thì phần đăng nhập thành
+công vẫn hiện, kèm một lời nhắc đúng nguyên nhân — không im lặng trả về danh
+sách rỗng.
+
+### Tab Tiện ích và NRO
+
+Danh mục nằm trong `catalog.json` (thư mục dữ liệu, hoặc bản dựng sẵn trong
+binary), nên thêm/sửa một mục không phải build lại. Mục nào không dùng HTTPS
+sẽ bị loại ngay khi nạp — một mục không bao giờ tải được thì không nên xuất
+hiện trên giao diện.
+
+Tệp tải về đi vào `%UserProfile%\Downloads\VPS Manager`, tải vào tệp `.part`
+rồi mới đổi tên nguyên khối. Tên tệp lấy từ danh mục chứ không lấy từ header
+của máy chủ: tin vào `Content-Disposition` là để máy chủ chọn đường ghi tệp
+trên máy mình.
+
+Tệp `.rar`/`.zip`/`.7z` được giải nén nếu máy có sẵn 7-Zip hoặc WinRAR. Rust
+chưa có thư viện giải nén RAR dùng được về mặt giấy phép, nên khi không có
+công cụ, chương trình nói thẳng thay vì để lại một tệp người dùng không mở
+được.
+
 ## Trạng thái
 
-Tab Tổng quan đã hoàn chỉnh. Các tab Tối ưu, Bảo mật & RDP, Tiện ích và hai
-tab NRO hiện mới có mục trên thanh bên, chưa có nội dung riêng.
+Cả sáu tab đã có nội dung và chức năng thật.
+
+Tab **NRO Băng** hiện trống: danh mục dựng sẵn mới có các công cụ Teamobi lấy
+từ `tools.json` của bản tiền nhiệm. Thêm mục có `"section": "Bang"` vào
+`catalog.json` là chúng hiện ra.
