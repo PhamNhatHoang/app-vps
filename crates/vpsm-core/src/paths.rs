@@ -105,7 +105,7 @@ pub fn rdp_scope_file() -> PathBuf {
     state_dir().join("rdp-allowed-ips.json")
 }
 
-/// Giấy phép mở cổng RDP có hạn, do cửa gác cấp.
+/// Quyền truy cập mở cổng RDP có hạn, do duyệt đăng nhập cấp.
 ///
 /// Tách khỏi [`rdp_scope_file`] vì whitelist là ý muốn lâu dài của người dùng,
 /// còn đây là thứ dịch vụ nền tự sinh và tự dọn.

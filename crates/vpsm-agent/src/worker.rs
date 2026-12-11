@@ -18,6 +18,7 @@ use vpsm_core::gate::{self, Applied};
 use vpsm_core::log;
 use vpsm_core::ops::{eventlog, knock, rdp, security};
 use vpsm_core::relay;
+use vpsm_core::session;
 use vpsm_core::settings::MachineSettings;
 use vpsm_core::time::LocalTime;
 
@@ -32,7 +33,10 @@ const SCAN_EVERY: Duration = Duration::from_secs(60);
 /// Bao lâu thì viết lại tệp trạng thái cho giao diện đọc.
 const STATUS_EVERY: Duration = Duration::from_secs(5);
 
-/// Khoảng giữa hai lượt đọc nhật ký tường lửa tìm người gõ cửa.
+/// Đổi cài đặt ghi nhật ký tường lửa trượt thì chờ bấy nhiêu mới thử lại.
+const LOGGING_RETRY: Duration = Duration::from_secs(60);
+
+/// Khoảng giữa hai lượt đọc nhật ký tường lửa tìm người xin đăng nhập.
 ///
 /// Mỗi lượt đọc 256 KiB cuối của tệp, nên không nên dày hơn mức này.
 const KNOCK_EVERY: Duration = Duration::from_secs(10);
@@ -40,9 +44,13 @@ const KNOCK_EVERY: Duration = Duration::from_secs(10);
 /// Khoảng giữa hai lượt soi nhật ký phiên RDP tìm người vừa đăng nhập.
 const LOGIN_EVERY: Duration = Duration::from_secs(30);
 
-/// Cùng một IP gõ cửa lại trong khoảng này thì không báo nữa. Máy chủ còn
+/// Cùng một IP xin đăng nhập lại trong khoảng này thì không báo nữa. Máy chủ còn
 /// lọc thêm một lần nữa, đây chỉ để đỡ tốn lượt gọi.
 const KNOCK_QUIET: Duration = Duration::from_secs(60);
+
+/// Cùng một tài khoản vào lại từ cùng một địa chỉ trong khoảng này thì không
+/// báo nữa. Đủ dài để gộp hai bản ghi của một lần đăng nhập.
+const LOGIN_QUIET: Duration = Duration::from_secs(300);
 
 /// Chạy cho tới khi `stop` được bật.
 pub fn run(stop: Arc<AtomicBool>) {
@@ -63,17 +71,33 @@ pub fn run(stop: Arc<AtomicBool>) {
     let mut last_login_check = Instant::now();
     let mut last_applied: Option<Applied> = None;
     let mut last_logging: Option<bool> = None;
+    let mut last_logging_try = Instant::now() - LOGGING_RETRY;
+    let mut last_logging_err = String::new();
     let mut last_error = String::new();
     let mut told: HashMap<String, Instant> = HashMap::new();
-    let mut newest_login: Option<LocalTime> = None;
+    let mut logins = LoginWatch::default();
 
     while !stop.load(Ordering::Relaxed) {
         let cfg = MachineSettings::load();
         let link_state = shared.link();
 
+        // --- Giữ quyền cho ai đang làm việc ---
+        //
+        // Trước khi áp tường lửa: hạn hết giữa chừng là Windows xét lại
+        // luồng đang mở rồi cắt phiên RDP của người dùng. Đẩy hạn trước,
+        // rồi mới áp.
+        if cfg.gate_enabled {
+            let active = session::active_client_ips();
+            match gate::renew_active(&active, cfg.lease_minutes(), &LocalTime::now()) {
+                Ok(n) if n > 0 => log::info(&format!("Gia hạn {n} quyền còn phiên làm việc")),
+                Ok(_) => {}
+                Err(e) => log::warn(&format!("Không gia hạn được quyền truy cập: {e}")),
+            }
+        }
+
         // --- Tường lửa ---
         //
-        // Không còn ai duyệt được thì cửa gác phải tự lùi, nếu không nó
+        // Không còn ai duyệt được thì duyệt đăng nhập phải tự lùi, nếu không nó
         // khoá chính chủ ra ngoài.
         let down = shared.down_minutes(unix_now());
         match gate::apply(&cfg, down) {
@@ -85,7 +109,7 @@ pub fn run(stop: Arc<AtomicBool>) {
                 last_error.clear();
             }
             Err(e) => {
-                let text = format!("Không áp được trạng thái cửa gác: {e}");
+                let text = format!("Không áp được trạng thái duyệt đăng nhập: {e}");
                 if last_error != text {
                     log::error(&text);
                     last_error = text.clone();
@@ -93,12 +117,27 @@ pub fn run(stop: Arc<AtomicBool>) {
             }
         }
 
-        // --- Nhật ký gói bị chặn, để biết ai vừa gõ cửa ---
+        // --- Nhật ký gói bị chặn, để biết ai vừa xin đăng nhập ---
+        //
+        // Đổi không được thì KHÔNG thử lại ngay ở vòng sau. Chạy không đủ
+        // quyền là lần nào cũng trượt, mà vòng lặp hai giây một nhịp thì chỉ
+        // trong một giờ đã đẻ ra một nghìn tám trăm dòng nhật ký giống hệt
+        // nhau, lấp hết những dòng đáng đọc.
         let want_logging = cfg.gate_enabled && cfg.knock_log_enabled;
-        if last_logging != Some(want_logging) {
+        if last_logging != Some(want_logging) && last_logging_try.elapsed() >= LOGGING_RETRY {
+            last_logging_try = Instant::now();
             match knock::set_logging(want_logging) {
-                Ok(()) => last_logging = Some(want_logging),
-                Err(e) => log::warn(&format!("Không đổi được ghi nhật ký tường lửa: {e}")),
+                Ok(()) => {
+                    last_logging = Some(want_logging);
+                    last_logging_err.clear();
+                }
+                Err(e) => {
+                    let text = format!("Không đổi được ghi nhật ký tường lửa: {e}");
+                    if last_logging_err != text {
+                        log::warn(&text);
+                        last_logging_err = text;
+                    }
+                }
             }
         }
 
@@ -108,7 +147,7 @@ pub fn run(stop: Arc<AtomicBool>) {
             scan_once(&cfg, &shared);
         }
 
-        // --- Ai đang gõ cửa, ai vừa đăng nhập ---
+        // --- Ai đang xin đăng nhập, ai vừa đăng nhập ---
         //
         // Chưa liên kết thì không soi làm gì: không có ai để nhắn, mà mỗi
         // lượt soi là một lần đọc 256 KiB nhật ký tường lửa.
@@ -119,7 +158,7 @@ pub fn run(stop: Arc<AtomicBool>) {
             }
             if last_login_check.elapsed() >= LOGIN_EVERY {
                 last_login_check = Instant::now();
-                report_logins(&shared, &mut newest_login);
+                report_logins(&shared, &mut logins);
             }
         }
 
@@ -155,7 +194,7 @@ pub fn run(stop: Arc<AtomicBool>) {
     // đứng lại với cổng đóng mà dịch vụ đã chết là tự khoá mình ra ngoài.
     //
     // Chỉ trả lại thứ chính mình đã đổi: dịch vụ chạy suốt một vòng đời mà
-    // cửa gác không bật thì nó chưa từng chạm vào tường lửa, và viết lại quy
+    // duyệt đăng nhập không bật thì nó chưa từng chạm vào tường lửa, và viết lại quy
     // tắc lúc này là đạp lên cấu hình của người khác.
     let managed = matches!(
         last_applied,
@@ -207,7 +246,7 @@ fn scan_once(cfg: &MachineSettings, shared: &Shared) {
     }
 }
 
-/// Báo những địa chỉ vừa gõ vào cổng RDP đang đóng.
+/// Báo những địa chỉ vừa xin đăng nhập vào cổng RDP đang khoá.
 fn report_knocks(shared: &Shared, told: &mut HashMap<String, Instant>) {
     let port = rdp::status().port;
     let now = LocalTime::now();
@@ -227,7 +266,12 @@ fn report_knocks(shared: &Shared, told: &mut HashMap<String, Instant>) {
 }
 
 /// Báo những lần vừa có người vào được máy.
-fn report_logins(shared: &Shared, newest: &mut Option<LocalTime>) {
+///
+/// Một lần đăng nhập RDP sinh ra HAI bản ghi (sự kiện 21 rồi 25), cách nhau
+/// vài giây. Báo thẳng từng bản ghi là người dùng nhận hai tin giống hệt cho
+/// cùng một việc, nên phải gộp theo (tài khoản, địa chỉ) trong một khoảng
+/// lặng.
+fn report_logins(shared: &Shared, state: &mut LoginWatch) {
     let logins = match eventlog::successful_logins(5) {
         Ok(v) => v,
         Err(e) => {
@@ -236,19 +280,46 @@ fn report_logins(shared: &Shared, newest: &mut Option<LocalTime>) {
         }
     };
 
-    // Lần chạy đầu chỉ ghi nhớ mốc, không báo: nếu không, cứ khởi động lại
-    // dịch vụ là người dùng nhận lại năm tin nhắn của tuần trước.
-    let Some(mark) = *newest else {
-        *newest = logins.first().map(|l| l.at);
+    // Mốc là bản ghi MỚI NHẤT đọc được, lấy bằng max chứ không dựa vào thứ
+    // tự Windows trả về: dựa vào thứ tự là một giả định không ai kiểm, mà sai
+    // thì mốc tụt về quá khứ và cả danh sách được báo lại sau mỗi lượt quét.
+    let Some(top) = logins.iter().map(|l| l.at).max() else {
         return;
     };
 
-    for l in logins.iter().rev() {
-        if l.at > mark {
+    // Lượt đầu chỉ ghi nhớ mốc, không báo: nếu không, cứ khởi động lại dịch
+    // vụ là người dùng nhận lại năm tin nhắn của tuần trước.
+    let Some(mark) = state.newest else {
+        state.newest = Some(top);
+        return;
+    };
+
+    let mut fresh: Vec<&eventlog::LoginEvent> = logins.iter().filter(|l| l.at > mark).collect();
+    fresh.sort_by_key(|l| l.at);
+
+    for l in fresh {
+        let key = format!("{}@{}", l.username, l.ip_label());
+        let quiet = state
+            .told
+            .get(&key)
+            .is_some_and(|at| at.elapsed() < LOGIN_QUIET);
+        if !quiet {
+            state.told.insert(key, Instant::now());
             shared.push_event(relay::Event::login(&l.username, l.ip_label()));
-            *newest = Some(l.at);
         }
     }
+
+    state.newest = Some(top);
+    state.told.retain(|_, at| at.elapsed() < Duration::from_secs(3600));
+}
+
+/// Những gì cần nhớ giữa hai lượt soi nhật ký đăng nhập.
+#[derive(Default)]
+struct LoginWatch {
+    /// Bản ghi mới nhất đã thấy. `None` nghĩa là chưa soi lần nào.
+    newest: Option<LocalTime>,
+    /// Lần cuối đã báo cho mỗi cặp (tài khoản, địa chỉ).
+    told: HashMap<String, Instant>,
 }
 
 /// Thi hành một lệnh người dùng đã duyệt trên Telegram.
@@ -270,12 +341,36 @@ fn run_command(cfg: &MachineSettings, cmd: &relay::Cmd) {
                 Err(e) => log::warn(&format!("Không mở được cho {}: {e}", cmd.ip)),
             }
         }
+        // Chặn hẳn một địa chỉ: người dùng vừa nhìn tin báo và nói "không
+        // phải tôi". Thu luôn quyền truy cập của chính địa chỉ đó nếu có — quy
+        // tắc chặn vốn thắng quy tắc cho phép, nhưng để lại một quyền truy cập
+        // chết trong danh sách thì giao diện vẫn khoe là đang mở.
+        "block" => {
+            let mut list = BlockList::load();
+            match security::block(&mut list, &cmd.ip, "Chặn từ Telegram") {
+                Ok(msg) => {
+                    let _ = gate::revoke(&cmd.ip);
+                    log::info(&format!("Chặn từ Telegram: {msg} (do {})", cmd.by));
+                }
+                Err(e) => log::warn(&format!("Không chặn được {}: {e}", cmd.ip)),
+            }
+        }
+        // Gỡ chặn: lối thoát khi bấm nhầm. Phải làm được từ Telegram, vì
+        // chặn nhầm chính địa chỉ của mình là mất luôn đường vào máy để mở
+        // giao diện ra mà gỡ.
+        "unblock" => {
+            let mut list = BlockList::load();
+            match security::unblock(&mut list, &cmd.ip) {
+                Ok(msg) => log::info(&format!("Telegram {msg} (do {})", cmd.by)),
+                Err(e) => log::warn(&format!("Không bỏ chặn được {}: {e}", cmd.ip)),
+            }
+        }
         "close" => match gate::revoke_all() {
-            Ok(n) => log::info(&format!("Duyệt từ Telegram: thu {n} giấy phép (do {})", cmd.by)),
-            Err(e) => log::warn(&format!("Không thu được giấy phép: {e}")),
+            Ok(n) => log::info(&format!("Duyệt từ Telegram: thu {n} quyền truy cập (do {})", cmd.by)),
+            Err(e) => log::warn(&format!("Không thu được quyền truy cập: {e}")),
         },
         // Huỷ liên kết từ phía Telegram: không còn ai duyệt được nữa, nên
-        // phải tắt cửa gác ngay chứ không đợi hết hạn chờ — người dùng vừa
+        // phải tắt duyệt đăng nhập ngay chứ không đợi hết hạn chờ — người dùng vừa
         // tự tay bỏ đường duyệt, họ cần cửa mở lại theo danh sách tĩnh.
         "unlink" => {
             let mut fresh = MachineSettings::load();
@@ -286,7 +381,7 @@ fn run_command(cfg: &MachineSettings, cmd: &relay::Cmd) {
             if let Err(e) = gate::release() {
                 log::error(&format!("Không trả lại được tường lửa sau khi huỷ liên kết: {e}"));
             }
-            log::info("Đã huỷ liên kết Telegram — cửa gác tắt, tường lửa về danh sách tĩnh");
+            log::info("Đã huỷ liên kết Telegram — duyệt đăng nhập tắt, tường lửa về danh sách tĩnh");
         }
         other => log::warn(&format!("Lệnh lạ từ máy chủ: {other}")),
     }

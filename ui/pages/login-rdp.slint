@@ -288,7 +288,7 @@ export component LoginRdpPage inherits VerticalLayout {
                 horizontal-stretch: 0;
                 Button {
                     label: "Mở lại tường lửa";
-                    // Cửa gác là chủ của quy tắc này khi đang bật.
+                    // Duyệt đăng nhập là chủ của quy tắc này khi đang bật.
                     enabled: Shell.busy-action == "" && !Gate.enabled;
                     clicked => { Login.reopen-firewall(); }
                 }

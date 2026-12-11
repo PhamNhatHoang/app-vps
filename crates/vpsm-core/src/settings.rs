@@ -80,7 +80,7 @@ impl Settings {
 ///
 /// Phải tách khỏi [`Settings`] vì dịch vụ nền chạy dưới tài khoản SYSTEM:
 /// SYSTEM không có `%AppData%` của bạn, nên mọi thứ nó cần đọc đều phải nằm
-/// trong `%ProgramData%`. Tệp này cũng là chỗ duy nhất cửa gác Telegram lấy
+/// trong `%ProgramData%`. Tệp này cũng là chỗ duy nhất duyệt đăng nhập Telegram lấy
 /// cấu hình, nên nội dung của nó quyết định ai vào được máy — ACL mặc định
 /// của `%ProgramData%` chỉ cho Administrator ghi, và token bot thì còn được
 /// mã hoá thêm một lớp.
@@ -92,9 +92,9 @@ pub struct MachineSettings {
     /// Số lần đăng nhập sai trong 30 phút thì chặn.
     pub auto_block_threshold: u32,
 
-    /// Cửa gác: đóng cổng RDP, chỉ mở cho IP được duyệt qua Telegram.
+    /// Duyệt đăng nhập: khoá cổng RDP, chỉ mở cho IP được duyệt qua Telegram.
     pub gate_enabled: bool,
-    /// Một giấy phép mở cửa kéo dài bao nhiêu phút.
+    /// Một lần cho phép kéo dài bao nhiêu phút.
     pub lease_minutes: u32,
     /// Mất liên lạc với Telegram quá bao nhiêu phút thì lùi về whitelist tĩnh.
     pub offline_grace_minutes: u32,
@@ -113,7 +113,7 @@ pub struct MachineSettings {
     /// Giao diện bấm "Huỷ liên kết" lúc nào.
     pub unlink_request: Option<crate::time::LocalTime>,
 
-    /// Có bật ghi nhật ký gói bị chặn của tường lửa để biết ai vừa gõ cửa.
+    /// Có bật ghi nhật ký gói bị chặn của tường lửa để biết ai vừa xin đăng nhập.
     pub knock_log_enabled: bool,
 }
 
@@ -143,9 +143,9 @@ impl MachineSettings {
         self.auto_block_threshold.clamp(3, 100)
     }
 
-    /// Hạn một giấy phép, đã chặn các giá trị vô nghĩa.
+    /// Hạn một quyền truy cập, đã chặn các giá trị vô nghĩa.
     ///
-    /// Giấy phép vĩnh viễn thì cửa gác chẳng gác gì; giấy phép 0 phút thì
+    /// Quyền truy cập vĩnh viễn thì duyệt đăng nhập chẳng gác gì; quyền truy cập 0 phút thì
     /// hết hạn trước khi kịp kết nối.
     pub fn lease_minutes(&self) -> u32 {
         self.lease_minutes.clamp(1, 24 * 60)
@@ -179,7 +179,7 @@ impl MachineSettings {
     /// Đọc cấu hình máy; lần đầu thì mang giá trị cũ từ `%AppData%` sang.
     ///
     /// Tệp hỏng quay về mặc định — mặc định ở đây là **tắt hết**, nên một
-    /// tệp hỏng không bao giờ biến thành một cửa gác đang khoá máy.
+    /// tệp hỏng không bao giờ biến thành một duyệt đăng nhập đang khoá máy.
     pub fn load() -> Self {
         let path = paths::machine_settings_file();
         match std::fs::read_to_string(&path) {
@@ -228,7 +228,7 @@ mod tests {
         let new = MachineSettings::from_user(&old);
         assert!(new.auto_block_enabled);
         assert_eq!(new.auto_block_threshold, 9);
-        assert!(!new.gate_enabled, "cửa gác không được tự bật khi nâng cấp");
+        assert!(!new.gate_enabled, "duyệt đăng nhập không được tự bật khi nâng cấp");
     }
 
     #[test]

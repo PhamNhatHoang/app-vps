@@ -125,6 +125,11 @@ pub struct SyncReq {
     pub ack: Vec<String>,
     /// Một dòng máy tự mô tả mình, hiện lại khi người dùng hỏi trạng thái.
     pub status: String,
+    /// Một lần duyệt cho vào bao nhiêu phút, theo cấu hình của máy này.
+    ///
+    /// Máy chủ cần biết để ghi đúng con số lên nút "Duyệt" — người bấm phải
+    /// thấy mình đang đồng ý cái gì.
+    pub lease_minutes: u32,
     pub events: Vec<Event>,
 }
 

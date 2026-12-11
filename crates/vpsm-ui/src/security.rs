@@ -1,7 +1,7 @@
 //! Tab "Bảo mật": nối global `Security` với các module bảo mật của lõi.
 //!
 //! Cổng RDP và tài khoản nằm ở `login.rs`; ở đây chỉ còn ba lớp phòng thủ:
-//! ai được gõ cửa (whitelist IP), ai bị cấm hẳn (chặn IP), và sai mật khẩu
+//! ai được phép kết nối (whitelist IP), ai bị cấm hẳn (chặn IP), và sai mật khẩu
 //! thì sao (khóa tài khoản).
 
 use crate::job::Refresh;

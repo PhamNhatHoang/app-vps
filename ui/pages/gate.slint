@@ -5,6 +5,7 @@ import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
 import { Badge } from "../components/badge.slint";
 import { Toggle } from "../components/toggle.slint";
+import { Dropdown } from "../components/dropdown.slint";
 import { ScrollList } from "../components/scroll-list.slint";
 
 // Tab "Đăng nhập nâng cao": đóng sẵn cổng RDP, duyệt từng lần qua Telegram.
@@ -44,7 +45,7 @@ export component GatePage inherits VerticalLayout {
             }
 
             Text {
-                text: "Giao diện tắt là hết canh. Cửa gác cần một dịch vụ chạy dưới SYSTEM.";
+                text: "Giao diện tắt là hết duyệt. Cần một dịch vụ chạy dưới SYSTEM.";
                 font-size: 10px;
                 color: Theme.text-faint;
                 wrap: word-wrap;
@@ -131,7 +132,7 @@ export component GatePage inherits VerticalLayout {
                 spacing: 8px;
                 Text {
                     text: Gate.linked
-                        ? "Mỗi lần có người gõ cửa, bot nhắn vào đây kèm nút duyệt."
+                        ? "Mỗi lần có người xin đăng nhập, bot nhắn vào đây kèm nút duyệt."
                         : (Gate.link-pending
                             ? "Đang hỏi máy chủ…"
                             : "Trên Telegram, nhắn /them cho " + (Gate.relay-bot == "" ? "bot của VPS Manager" : Gate.relay-bot) + " để xin mã.");
@@ -178,7 +179,7 @@ export component GatePage inherits VerticalLayout {
                         spacing: 6px;
                         alignment: start;
                         Text {
-                            text: "Đóng cổng RDP, duyệt từng lần";
+                            text: "Khoá cổng RDP, duyệt từng lần";
                             font-size: 12px;
                             font-weight: 700;
                             color: Theme.text;
@@ -204,6 +205,40 @@ export component GatePage inherits VerticalLayout {
                         enabled: Shell.busy-action == "" && Gate.service-running
                             && Gate.linked;
                         toggled(v) => { Gate.toggle-gate(v); }
+                    }
+                }
+            }
+
+            // Thời hạn một lần duyệt. Người dùng phải đổi được ở đây, nếu
+            // không thì con số duy nhất quyết định trải nghiệm lại nằm trong
+            // một tệp JSON không ai mở.
+            HorizontalLayout {
+                spacing: 8px;
+                vertical-stretch: 0;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    Text {
+                        text: "Mỗi lần duyệt mở cổng trong";
+                        font-size: 11px;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "Quyền tự gia hạn khi còn phiên, hết hạn sau khi bạn ngắt kết nối.";
+                        font-size: 10px;
+                        color: Theme.text-faint;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Dropdown {
+                        options: Gate.lease-options;
+                        current <=> Gate.lease-index;
+                        enabled: Shell.busy-action == "";
+                        changed(i) => { Gate.lease-changed(i); }
                     }
                 }
             }
@@ -239,10 +274,10 @@ export component GatePage inherits VerticalLayout {
             min-width: 0px;
             preferred-width: 0px;
             title: "Đang mở cho";
-            subtitle: "Giấy phép hết hạn thì cổng tự đóng lại.";
+            subtitle: "Quyền truy cập hết hạn thì cổng tự đóng lại.";
 
             if Gate.leases.length == 0: Text {
-                text: Gate.enabled ? "Không có giấy phép nào — cổng đang đóng." : "Cửa gác chưa bật.";
+                text: Gate.enabled ? "Không có quyền truy cập nào — cổng đang khoá." : "Duyệt đăng nhập chưa bật.";
                 font-size: 11px;
                 color: Theme.text-faint;
             }

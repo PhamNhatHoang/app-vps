@@ -152,7 +152,7 @@ export global Security {
     callback refresh();
 }
 
-// Cửa gác RDP duyệt qua Telegram.
+// Duyệt từng lần đăng nhập RDP qua Telegram.
 //
 // Mọi thứ ở đây đều do dịch vụ nền thực thi; giao diện chỉ ghi ý muốn ra tệp
 // rồi hiển thị lại trạng thái dịch vụ báo về. Xem `vpsm_core::gate`.
@@ -177,16 +177,19 @@ export global Gate {
     // Đã bấm Liên kết, đang chờ dịch vụ nền hỏi máy chủ.
     in property <bool> link-pending: false;
 
-    // --- Cửa gác ---
+    // --- Duyệt đăng nhập ---
     in property <bool> enabled: false;
     in property <string> state-summary;
     in property <string> warning;
     in property <[LeaseRow]> leases: [];
-    in property <int> lease-minutes: 15;
+    // Thời hạn mỗi lần duyệt: danh sách lựa chọn và mục đang chọn.
+    in property <[string]> lease-options: [];
+    in-out property <int> lease-index: 0;
 
     callback install-service();
     callback uninstall-service();
     callback send-claim(string);
+    callback lease-changed(int);
     callback unlink();
     callback toggle-gate(bool);
     callback open-current-ip();

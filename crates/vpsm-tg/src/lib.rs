@@ -165,6 +165,21 @@ impl Bot {
         .map(|_| ())
     }
 
+    /// Xoá hẳn một tin nhắn.
+    ///
+    /// Telegram chỉ cho xoá tin của chính bot, và chỉ trong 48 giờ. Xoá hụt
+    /// không phải chuyện đáng dừng việc gì: tin cũ còn đó thì cùng lắm là
+    /// khung chat dài thêm một dòng.
+    pub fn delete(&self, chat: i64, message: i64) {
+        if message == 0 {
+            return;
+        }
+        let _ = self.call(
+            "deleteMessage",
+            json!({ "chat_id": chat, "message_id": message }),
+        );
+    }
+
     /// Trả lời một lần bấm nút, để Telegram thôi hiện vòng xoay trên máy
     /// người bấm.
     pub fn answer(&self, callback_id: &str, text: &str) -> Result<()> {

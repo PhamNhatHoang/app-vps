@@ -1,6 +1,6 @@
-//! Ai vừa gõ cửa: đọc nhật ký gói bị tường lửa chặn.
+//! Ai vừa xin đăng nhập: đọc nhật ký gói bị tường lửa chặn.
 //!
-//! Cửa gác đóng cổng RDP, nên muốn mở cho máy của mình thì phải biết địa
+//! Duyệt đăng nhập khoá cổng RDP, nên muốn cho máy của mình vào thì phải biết địa
 //! chỉ công cộng của nó — thứ người dùng thường không thuộc lòng. Nhật ký
 //! gói bị chặn của Windows Firewall biết: lần bấm "Kết nối" vừa trượt đã để
 //! lại đúng một dòng với IP nguồn.
@@ -27,11 +27,11 @@ use std::io::{Read, Seek, SeekFrom};
 /// đọc cả tệp mỗi lần hỏi là lãng phí.
 const TAIL_BYTES: u64 = 256 * 1024;
 
-/// Một lần gõ cửa bị chặn.
+/// Một lần xin đăng nhập bị chặn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Knock {
     pub ip: String,
-    /// Lần gần nhất địa chỉ này gõ cửa.
+    /// Lần gần nhất địa chỉ này xin đăng nhập.
     pub at: LocalTime,
     /// Số lần trong khoảng thời gian đang xét.
     pub times: usize,
@@ -50,7 +50,7 @@ pub fn log_path() -> std::path::PathBuf {
 /// Bật/tắt ghi nhật ký gói bị chặn cho mọi hồ sơ tường lửa.
 ///
 /// Đây là thay đổi ở mức toàn máy, nên chương trình chỉ bật khi người dùng
-/// bật cửa gác, và tắt lại khi tắt cửa gác.
+/// bật duyệt đăng nhập, và tắt lại khi tắt duyệt đăng nhập.
 pub fn set_logging(enabled: bool) -> Result<()> {
     let value = if enabled { "enable" } else { "disable" };
     proc::run_system32(
@@ -67,7 +67,7 @@ pub fn set_logging(enabled: bool) -> Result<()> {
     .map(|_| ())
 }
 
-/// Các địa chỉ đã gõ cửa cổng RDP trong `minutes` phút gần đây, mới nhất
+/// Các địa chỉ đã xin đăng nhập cổng RDP trong `minutes` phút gần đây, mới nhất
 /// trước.
 ///
 /// Không trả lỗi khi chưa có nhật ký: chưa bật ghi nhật ký, hoặc chưa ai gõ
@@ -123,7 +123,7 @@ fn read_tail() -> Option<String> {
 /// `date time action protocol src-ip dst-ip src-port dst-port ...`
 ///
 /// Tách thành hàm thuần để kiểm thử được: tệp thật chỉ có trên máy đã bật
-/// ghi nhật ký và vừa có người gõ cửa.
+/// ghi nhật ký và vừa có người xin đăng nhập.
 fn parse_line(line: &str, year_hint: u16) -> Option<(LocalTime, String, u16)> {
     let line = line.trim();
     if line.is_empty() || line.starts_with('#') {
@@ -197,11 +197,11 @@ mod tests {
         assert!(parse_line("", 2026).is_none());
         assert!(
             parse_line(&DONG.replace("DROP", "ALLOW"), 2026).is_none(),
-            "gói được cho qua không phải là gõ cửa trượt"
+            "gói được cho qua không phải là xin đăng nhập trượt"
         );
         assert!(
             parse_line(&DONG.replace(" TCP ", " UDP "), 2026).is_none(),
-            "RDP mà cửa gác canh là TCP"
+            "RDP mà duyệt đăng nhập canh là TCP"
         );
     }
 

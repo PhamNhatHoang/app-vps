@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Số lệnh chờ tối đa của một máy. Máy mất mạng lâu thì lệnh cũ vô nghĩa,
-/// giữ lại chỉ để đến lúc máy sống lại nó mở cửa cho một IP của hôm qua.
+/// giữ lại chỉ để đến lúc máy sống lại nó cho một IP của hôm qua vào.
 const MAX_OUTBOX: usize = 8;
 
 /// Số máy tối đa một người Telegram được quản.
@@ -24,17 +24,28 @@ const MAX_PER_CHAT: usize = 32;
 /// Mã liên kết sống bao lâu.
 pub const CODE_SECS: u64 = 600;
 
+/// Hạn một lần duyệt khi máy chưa kịp báo cấu hình của nó lên.
+pub const DEFAULT_LEASE_MINUTES: u32 = 15;
+
 /// Máy đăng ký rồi bỏ đó, không liên kết, quá hạn này thì xoá.
 const ORPHAN_SECS: u64 = 7 * 24 * 3600;
 
 /// Lệnh chờ quá hạn này thì bỏ, dù máy chưa nhận.
 const CMD_TTL_SECS: u64 = 300;
 
-/// Cùng một IP gõ cửa lại trong khoảng này thì không nhắn nữa.
+/// Cùng một IP xin đăng nhập lại trong khoảng này thì không nhắn nữa.
 const KNOCK_QUIET_SECS: u64 = 600;
 
-/// Nhớ nhiều nhất bấy nhiêu IP vừa gõ cửa, để `/mo` có sẵn nút bấm.
+/// Nhớ nhiều nhất bấy nhiêu IP vừa xin đăng nhập, để `/mo` có sẵn nút bấm.
 const MAX_KNOCKS: usize = 5;
+
+/// Cùng một tin báo cho cùng một máy trong khoảng này thì bỏ qua.
+///
+/// Agent giao sự kiện theo kiểu "ít nhất một lần": nó chỉ xoá sự kiện khỏi
+/// hàng sau khi máy chủ trả lời, nên một lần mất gói trả lời là nó gửi lại
+/// nguyên vẹn. Không có cửa chặn này thì đường truyền chập chờn biến thành
+/// một chuỗi tin nhắn giống hệt nhau.
+const NOTICE_QUIET_SECS: u64 = 120;
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -48,7 +59,7 @@ pub fn now() -> u64 {
 pub struct Cmd {
     #[serde(default)]
     pub id: String,
-    /// `open` | `close` | `unlink`
+    /// `open` | `close` | `block` | `unblock` | `unlink`
     pub kind: String,
     #[serde(default)]
     pub ip: String,
@@ -73,6 +84,28 @@ impl Cmd {
         }
     }
 
+    pub fn block(ip: &str, by: &str) -> Self {
+        Self {
+            id: String::new(),
+            kind: "block".into(),
+            ip: ip.to_string(),
+            minutes: 0,
+            by: by.to_string(),
+            at: 0,
+        }
+    }
+
+    pub fn unblock(ip: &str, by: &str) -> Self {
+        Self {
+            id: String::new(),
+            kind: "unblock".into(),
+            ip: ip.to_string(),
+            minutes: 0,
+            by: by.to_string(),
+            at: 0,
+        }
+    }
+
     pub fn simple(kind: &str, by: &str) -> Self {
         Self {
             id: String::new(),
@@ -85,13 +118,13 @@ impl Cmd {
     }
 }
 
-/// Một lần có người gõ vào cổng RDP đang đóng.
+/// Một lần có người xin đăng nhập vào cổng RDP đang khoá.
 #[derive(Debug, Clone)]
 pub struct Knock {
     pub ip: String,
     pub at: u64,
     /// Lần cuối đã nhắn cho người dùng về IP này. Chặn việc một máy quét
-    /// gõ cửa trăm lần một phút làm điện thoại rung trăm lần.
+    /// xin đăng nhập trăm lần một phút làm điện thoại rung trăm lần.
     pub told: u64,
 }
 
@@ -117,17 +150,50 @@ pub struct Machine {
     /// Một dòng máy tự mô tả mình, hiện lại khi người dùng hỏi trạng thái.
     #[serde(default)]
     pub status: String,
+    /// Một lần duyệt cho vào bao nhiêu phút, theo cấu hình của máy.
+    #[serde(default)]
+    pub lease_minutes: u32,
     #[serde(default)]
     pub outbox: Vec<Cmd>,
-    /// Các IP vừa gõ cửa cổng RDP, mới nhất đứng đầu.
+    /// Các IP vừa xin đăng nhập cổng RDP, mới nhất đứng đầu.
     ///
     /// Không ghi xuống đĩa: đây là thứ của vài phút vừa rồi, khởi động lại
     /// máy chủ thì nó cũng hết ý nghĩa.
     #[serde(skip)]
     pub knocks: Vec<Knock>,
+
+    /// Tin báo gần nhất đã gửi: nội dung rút gọn và lúc gửi. Dùng để bỏ qua
+    /// bản sao do agent gửi lại.
+    #[serde(skip)]
+    pub last_notice: (String, u64),
+
+    /// `message_id` của tin báo đang hiển thị. Gửi tin mới thì xoá tin này
+    /// đi, để trong khung chat luôn chỉ có một tin báo sống của mỗi máy.
+    #[serde(skip)]
+    pub notice_msg: i64,
+
+    /// `message_id` của câu trả lời lệnh gần nhất, cũng xoá theo kiểu trên.
+    #[serde(skip)]
+    pub reply_msg: i64,
+
+    /// Các IP vừa bị chặn TỪ TELEGRAM, mới nhất đứng đầu.
+    ///
+    /// Không ghi xuống đĩa và không phải toàn bộ danh sách chặn của máy —
+    /// chỉ đủ để `/bochan` dựng sẵn nút gỡ cho cái vừa bấm nhầm.
+    #[serde(skip)]
+    pub blocked: Vec<String>,
 }
 
 impl Machine {
+    /// Hạn một lần duyệt. Máy chưa kịp báo thì lấy mặc định chung.
+    pub fn lease(&self) -> u32 {
+        if self.lease_minutes == 0 {
+            DEFAULT_LEASE_MINUTES
+        } else {
+            self.lease_minutes
+        }
+    }
+
     pub fn linked(&self) -> bool {
         self.chat != 0
     }
@@ -403,7 +469,7 @@ impl Store {
         .unwrap_or_default()
     }
 
-    /// Ghi nhận một lần gõ cửa. Trả `true` nếu nên nhắn cho người dùng.
+    /// Ghi nhận một lần xin đăng nhập. Trả `true` nếu nên nhắn cho người dùng.
     pub fn knock(&self, id: &str, ip: &str) -> bool {
         let t = now();
         self.with(id, |m| {
@@ -427,6 +493,47 @@ impl Store {
             true
         })
         .unwrap_or(false)
+    }
+
+    /// Tin báo này có phải bản sao của tin vừa gửi không.
+    ///
+    /// Trả `true` khi NÊN gửi; `false` khi vừa gửi đúng nội dung đó.
+    pub fn allow_notice(&self, id: &str, body: &str) -> bool {
+        let t = now();
+        self.with(id, |m| {
+            if m.last_notice.0 == body && t.saturating_sub(m.last_notice.1) < NOTICE_QUIET_SECS {
+                return false;
+            }
+            m.last_notice = (body.to_string(), t);
+            true
+        })
+        .unwrap_or(false)
+    }
+
+    /// Đổi `message_id` đang nhớ, trả về id cũ để bên gọi xoá nó đi.
+    pub fn swap_msg(&self, id: &str, kind: MsgKind, new: i64) -> i64 {
+        self.with(id, |m| {
+            let slot = match kind {
+                MsgKind::Notice => &mut m.notice_msg,
+                MsgKind::Reply => &mut m.reply_msg,
+            };
+            std::mem::replace(slot, new)
+        })
+        .unwrap_or(0)
+    }
+
+    /// Ghi nhớ một IP vừa bị chặn từ Telegram.
+    pub fn remember_block(&self, id: &str, ip: &str) {
+        self.with(id, |m| {
+            m.blocked.retain(|x| x != ip);
+            m.blocked.insert(0, ip.to_string());
+            m.blocked.truncate(MAX_KNOCKS);
+        });
+    }
+
+    /// Quên một IP vừa được bỏ chặn.
+    pub fn forget_block(&self, id: &str, ip: &str) {
+        self.with(id, |m| m.blocked.retain(|x| x != ip));
     }
 
     /// Dọn máy đăng ký rồi bỏ đó. Gọi định kỳ.
@@ -453,6 +560,15 @@ impl Store {
             db.machines.iter().filter(|m| m.linked()).count(),
         )
     }
+}
+
+/// Hai chỗ nhớ `message_id` của mỗi máy.
+#[derive(Debug, Clone, Copy)]
+pub enum MsgKind {
+    /// Tin báo do máy chủ tự gửi: xin đăng nhập, đăng nhập, chặn IP.
+    Notice,
+    /// Câu trả lời cho một lệnh người dùng gõ.
+    Reply,
 }
 
 /// Cắt chuỗi người dùng gửi lên theo số KÝ TỰ, không theo byte: cắt giữa một
@@ -648,6 +764,42 @@ mod tests {
         let m = t.store.get(&id).expect("có máy");
         assert_eq!(m.knocks.len(), MAX_KNOCKS);
         assert_eq!(m.knocks[0].ip, "7.7.7.11", "mới nhất đứng đầu");
+    }
+
+    #[test]
+    fn bo_qua_tin_bao_trung_nhung_nhan_tin_khac() {
+        let t = tam();
+        let (id, _) = t.store.register("VPS-1", "Windows", "1.2.3.4");
+
+        assert!(t.store.allow_notice(&id, "có người xin đăng nhập 1.1.1.1"));
+        assert!(
+            !t.store.allow_notice(&id, "có người xin đăng nhập 1.1.1.1"),
+            "agent gửi lại y hệt thì không nhắn lần hai"
+        );
+        assert!(
+            t.store.allow_notice(&id, "có người xin đăng nhập 2.2.2.2"),
+            "nội dung khác thì vẫn phải nhắn"
+        );
+
+        // Im một lúc rồi thì tin cũ được nhắn lại — có thể là chuyện mới
+        // xảy ra thật, không còn là bản sao của lần gửi hỏng.
+        t.store
+            .with(&id, |m| m.last_notice.1 = now() - NOTICE_QUIET_SECS - 1);
+        assert!(t.store.allow_notice(&id, "có người xin đăng nhập 2.2.2.2"));
+    }
+
+    #[test]
+    fn nho_va_tra_lai_ma_tin_nhan_cu_de_xoa() {
+        let t = tam();
+        let (id, _) = t.store.register("VPS-1", "Windows", "1.2.3.4");
+
+        assert_eq!(t.store.swap_msg(&id, MsgKind::Notice, 11), 0, "lần đầu chưa có gì để xoá");
+        assert_eq!(t.store.swap_msg(&id, MsgKind::Notice, 22), 11);
+
+        // Hai chỗ nhớ tách nhau: trả lời lệnh không đụng tới tin báo.
+        assert_eq!(t.store.swap_msg(&id, MsgKind::Reply, 33), 0);
+        assert_eq!(t.store.swap_msg(&id, MsgKind::Notice, 44), 22);
+        assert_eq!(t.store.swap_msg(&id, MsgKind::Reply, 55), 33);
     }
 
     #[test]

@@ -7,8 +7,9 @@
 //! quản trị thì không.
 
 use windows::Win32::System::RemoteDesktop::{
-    WTSClientAddress, WTSFreeMemory, WTSQuerySessionInformationW, WTS_CLIENT_ADDRESS,
-    WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+    WTSActive, WTSClientAddress, WTSEnumerateSessionsW, WTSFreeMemory,
+    WTSQuerySessionInformationW, WTS_CLIENT_ADDRESS, WTS_CURRENT_SERVER_HANDLE,
+    WTS_CURRENT_SESSION, WTS_SESSION_INFOW,
 };
 
 /// Mã họ địa chỉ của Windows (giống `AF_INET`/`AF_INET6`).
@@ -31,6 +32,79 @@ pub fn client_ip() -> Option<String> {
         WTSQuerySessionInformationW(
             Some(WTS_CURRENT_SERVER_HANDLE),
             WTS_CURRENT_SESSION,
+            WTSClientAddress,
+            &mut buffer,
+            &mut returned,
+        )
+        .ok()?;
+    }
+
+    if buffer.is_null() || (returned as usize) < std::mem::size_of::<WTS_CLIENT_ADDRESS>() {
+        unsafe { free(buffer) };
+        return None;
+    }
+
+    let addr = unsafe { *(buffer.0 as *const WTS_CLIENT_ADDRESS) };
+    unsafe { free(buffer) };
+
+    format_address(addr.AddressFamily, &addr.Address)
+}
+
+/// Địa chỉ của MỌI phiên từ xa đang hoạt động trên máy.
+///
+/// Khác [`client_ip`] ở chỗ nó không hỏi về phiên của chính tiến trình gọi.
+/// Dịch vụ nền chạy dưới SYSTEM nằm ở phiên 0, nên hỏi "phiên của tôi" thì
+/// chẳng bao giờ ra ai; nó phải duyệt hết bảng phiên.
+///
+/// Dùng để gia hạn quyền truy cập khi người dùng còn đang làm việc: quy tắc
+/// tường lửa bị viết lại sẽ khiến Windows xét lại cả những kết nối đang mở
+/// và cắt chúng, nên quyền hết hạn giữa chừng là đá người dùng ra ngoài.
+pub fn active_client_ips() -> Vec<String> {
+    let mut list: *mut WTS_SESSION_INFOW = std::ptr::null_mut();
+    let mut count: u32 = 0;
+
+    if unsafe {
+        WTSEnumerateSessionsW(
+            Some(WTS_CURRENT_SERVER_HANDLE),
+            0,
+            1,
+            &mut list,
+            &mut count,
+        )
+    }
+    .is_err()
+        || list.is_null()
+    {
+        return Vec::new();
+    }
+
+    let sessions = unsafe { std::slice::from_raw_parts(list, count as usize) };
+    let mut out: Vec<String> = Vec::new();
+    for s in sessions {
+        // Chỉ phiên đang hoạt động. Phiên đã ngắt vẫn còn trong bảng một lúc,
+        // mà người đã rời đi thì không có lý do gì giữ cửa mở cho họ.
+        if s.State != WTSActive {
+            continue;
+        }
+        if let Some(ip) = session_client_ip(s.SessionId) {
+            if !out.iter().any(|x| x == &ip) {
+                out.push(ip);
+            }
+        }
+    }
+    unsafe { WTSFreeMemory(list as *mut core::ffi::c_void) };
+    out
+}
+
+/// Địa chỉ của một phiên cụ thể.
+fn session_client_ip(session: u32) -> Option<String> {
+    let mut buffer: windows::core::PWSTR = windows::core::PWSTR::null();
+    let mut returned: u32 = 0;
+
+    unsafe {
+        WTSQuerySessionInformationW(
+            Some(WTS_CURRENT_SERVER_HANDLE),
+            session,
             WTSClientAddress,
             &mut buffer,
             &mut returned,

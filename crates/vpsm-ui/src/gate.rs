@@ -1,7 +1,7 @@
 //! Tab "Đăng nhập nâng cao": nối global `Gate` với dịch vụ nền và lõi.
 //!
 //! Giao diện ở đây **không ghi tường lửa**. Nó chỉ ghi ý muốn vào cấu hình
-//! máy (`agent.json`) và danh sách giấy phép, rồi đọc lại trạng thái dịch vụ
+//! máy (`agent.json`) và danh sách quyền truy cập, rồi đọc lại trạng thái dịch vụ
 //! nền báo về. Lý do nằm ở đầu `vpsm_core::gate`: quy tắc tường lửa chỉ
 //! được phép có một người ghi.
 
@@ -16,6 +16,19 @@ use vpsm_core::ops::{agent_service, ipscope, Outcome};
 use vpsm_core::settings::MachineSettings;
 use vpsm_core::time::LocalTime;
 use vpsm_core::session;
+
+/// Các mốc thời hạn cho một lần duyệt, và nhãn hiện trong ô chọn.
+///
+/// Không cho chọn dưới 5 phút: người dùng còn phải đọc tin nhắn, bấm nút,
+/// rồi mở trình kết nối — ba phút là vừa kịp hụt.
+const LEASE_CHOICES: [(u32, &str); 6] = [
+    (5, "5 phút"),
+    (15, "15 phút"),
+    (30, "30 phút"),
+    (60, "1 giờ"),
+    (240, "4 giờ"),
+    (1440, "24 giờ"),
+];
 
 /// Nhịp đọc lại trạng thái dịch vụ nền.
 ///
@@ -55,9 +68,27 @@ impl App {
         {
             let app = self.clone();
             let ui_weak = ui.as_weak();
+            g.on_lease_changed(move |i| {
+                if let Some(ui) = ui_weak.upgrade() {
+                    app.set_lease(&ui, i);
+                }
+            });
+        }
+        {
+            let app = self.clone();
+            let ui_weak = ui.as_weak();
             g.on_send_claim(move |code| {
                 if let Some(ui) = ui_weak.upgrade() {
                     app.send_claim(&ui, code.as_str());
+                }
+            });
+        }
+        {
+            let app = self.clone();
+            let ui_weak = ui.as_weak();
+            g.on_lease_changed(move |i| {
+                if let Some(ui) = ui_weak.upgrade() {
+                    app.set_lease(&ui, i);
                 }
             });
         }
@@ -108,7 +139,7 @@ impl App {
         g.set_service_running(running);
         g.set_service_summary(
             match (installed, running) {
-                (false, _) => "Chưa cài — cửa gác chưa canh được gì".to_string(),
+                (false, _) => "Chưa cài — chưa duyệt được gì".to_string(),
                 (true, false) => "Đã cài nhưng chưa chạy".to_string(),
                 (true, true) => format!("{} · chạy cùng Windows", agent_service::DISPLAY),
             }
@@ -146,9 +177,26 @@ impl App {
             g.set_claim_input("".into());
         }
 
-        // --- Cửa gác ---
+        // --- Duyệt đăng nhập ---
         g.set_enabled(cfg.gate_enabled);
-        g.set_lease_minutes(cfg.lease_minutes() as i32);
+        let labels: Vec<slint::SharedString> =
+            LEASE_CHOICES.iter().map(|(_, l)| (*l).into()).collect();
+        g.set_lease_options(ModelRc::from(Rc::new(VecModel::from(labels))));
+        // Giá trị lạ trong tệp cấu hình thì chỉ về mốc gần nhất, đừng để ô
+        // chọn hiện một mục không ăn nhập với thứ đang chạy.
+        let now_min = cfg.lease_minutes();
+        let idx = LEASE_CHOICES
+            .iter()
+            .position(|(m, _)| *m == now_min)
+            .unwrap_or_else(|| {
+                LEASE_CHOICES
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, (m, _))| m.abs_diff(now_min))
+                    .map(|(i, _)| i)
+                    .unwrap_or(1)
+            });
+        g.set_lease_index(idx as i32);
 
         let leases = gate::prune(gate::leases(), &now).0;
         let rows: Vec<LeaseRow> = leases
@@ -176,10 +224,10 @@ impl App {
         // là chưa cấu hình xong.
         let warning = if cfg.gate_enabled && !alive {
             "Dịch vụ nền không phản hồi. Cổng có thể đang đóng mà không ai mở được — \
-             hãy kiểm tra dịch vụ, hoặc tắt cửa gác."
+             hãy kiểm tra dịch vụ, hoặc tắt duyệt đăng nhập."
                 .to_string()
         } else if cfg.gate_enabled && !status.relay_ok && alive {
-            "Dịch vụ nền không gọi được máy chủ duyệt. Quá 10 phút thì cửa gác tự lùi về \
+            "Dịch vụ nền không gọi được máy chủ duyệt. Quá 10 phút thì duyệt đăng nhập tự lùi về \
              danh sách IP luôn được phép."
                 .to_string()
         } else if !status.last_error.is_empty() {
@@ -204,7 +252,7 @@ impl App {
         if self.busy(ui) {
             return;
         }
-        // Gỡ dịch vụ khi cửa gác còn bật là bỏ máy lại với cổng đóng và
+        // Gỡ dịch vụ khi duyệt đăng nhập còn bật là bỏ máy lại với cổng đóng và
         // không còn ai mở. Tắt gác trước, rồi mới gỡ.
         let mut cfg = MachineSettings::load();
         if cfg.gate_enabled {
@@ -221,6 +269,26 @@ impl App {
                 agent_service::uninstall(),
             )
         });
+    }
+
+    /// Đổi thời hạn mỗi lần duyệt.
+    fn set_lease(&self, ui: &AppWindow, index: i32) {
+        let Some((minutes, label)) = LEASE_CHOICES.get(index.max(0) as usize).copied() else {
+            return;
+        };
+        let mut cfg = MachineSettings::load();
+        if cfg.lease_minutes == minutes {
+            return;
+        }
+        cfg.lease_minutes = minutes;
+        let outcome = match cfg.save() {
+            Ok(()) => Outcome::ok(
+                Category::Security,
+                format!("Đổi thời hạn mỗi lần duyệt thành {label}"),
+            ),
+            Err(e) => Outcome::fail(Category::Security, format!("Đổi thời hạn thất bại — {e}")),
+        };
+        self.finish(ui, outcome, Refresh::Gate);
     }
 
     /// Gửi mã nhận máy người dùng vừa dán.
@@ -255,7 +323,7 @@ impl App {
 
     /// Huỷ liên kết với tài khoản Telegram.
     ///
-    /// Tắt cửa gác trước khi huỷ: không còn ai duyệt mà cổng vẫn đóng thì
+    /// Tắt duyệt đăng nhập trước khi huỷ: không còn ai duyệt mà cổng vẫn đóng thì
     /// chính chủ bị khoá ngoài, và đây là thao tác người dùng chủ động làm
     /// nên họ đang ngồi chờ kết quả.
     fn unlink(&self, ui: &AppWindow) {
@@ -270,7 +338,7 @@ impl App {
         let outcome = match (saved, released) {
             (Ok(()), Ok(())) => Outcome::ok(
                 Category::Security,
-                "Huỷ liên kết Telegram: đã tắt cửa gác và trả tường lửa về danh sách tĩnh",
+                "Huỷ liên kết Telegram: đã tắt duyệt đăng nhập và trả tường lửa về danh sách tĩnh",
             ),
             (Err(e), _) | (_, Err(e)) => {
                 Outcome::fail(Category::Security, format!("Huỷ liên kết thất bại — {e}"))
@@ -279,7 +347,7 @@ impl App {
         self.finish(ui, outcome, Refresh::Gate);
     }
 
-    /// Bật/tắt cửa gác.
+    /// Bật/tắt duyệt đăng nhập.
     fn toggle_gate(&self, ui: &AppWindow, enable: bool) {
         let mut cfg = MachineSettings::load();
 
@@ -290,7 +358,7 @@ impl App {
                     ui,
                     Outcome::fail(
                         Category::Security,
-                        "Bật cửa gác thất bại — chưa liên kết máy với Telegram nào",
+                        "Bật duyệt đăng nhập thất bại — chưa liên kết máy với Telegram nào",
                     ),
                     Refresh::Gate,
                 );
@@ -326,9 +394,9 @@ impl App {
             let outcome = match cfg.save() {
                 Ok(()) => Outcome::ok(
                     Category::Security,
-                    format!("Bật cửa gác RDP: cổng đóng, duyệt từng lần qua Telegram{note}"),
+                    format!("Bật duyệt đăng nhập RDP: cổng khoá, duyệt từng lần qua Telegram{note}"),
                 ),
-                Err(e) => Outcome::fail(Category::Security, format!("Bật cửa gác thất bại — {e}")),
+                Err(e) => Outcome::fail(Category::Security, format!("Bật duyệt đăng nhập thất bại — {e}")),
             };
             self.finish(ui, outcome, Refresh::Gate);
             return;
@@ -343,16 +411,16 @@ impl App {
         let outcome = match (saved, released) {
             (Ok(()), Ok(())) => Outcome::ok(
                 Category::Security,
-                "Tắt cửa gác RDP: tường lửa trả về cho tab Bảo mật",
+                "Tắt duyệt đăng nhập RDP: tường lửa trả về cho tab Bảo mật",
             ),
             (Err(e), _) | (_, Err(e)) => {
-                Outcome::fail(Category::Security, format!("Tắt cửa gác thất bại — {e}"))
+                Outcome::fail(Category::Security, format!("Tắt duyệt đăng nhập thất bại — {e}"))
             }
         };
         self.finish(ui, outcome, Refresh::Gate);
     }
 
-    /// Mở cửa cho chính địa chỉ đang kết nối.
+    /// Cho chính địa chỉ đang kết nối vào.
     ///
     /// Đường thoát khi Telegram hỏng mà vẫn còn vào được máy bằng cách khác.
     fn open_current_ip(&self, ui: &AppWindow) {
@@ -375,8 +443,8 @@ impl App {
     fn close_all_leases(&self, ui: &AppWindow) {
         let outcome = Outcome::from_result(
             Category::Security,
-            "Đóng hết giấy phép",
-            gate::revoke_all().map(|n| format!("thu hồi {n} giấy phép")),
+            "Đóng hết quyền truy cập",
+            gate::revoke_all().map(|n| format!("thu hồi {n} quyền truy cập")),
         );
         self.finish(ui, outcome, Refresh::Gate);
     }

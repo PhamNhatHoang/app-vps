@@ -21,7 +21,7 @@ const MAX_BODY: usize = 64 * 1024;
 /// Số giây agent nên chờ trước lượt hỏi tiếp theo, khi không có gì xảy ra.
 const POLL_IDLE: u32 = 5;
 
-/// Lúc vừa có người gõ cửa thì hỏi dày hơn: người dùng đang cầm điện thoại
+/// Lúc vừa có người xin đăng nhập thì hỏi dày hơn: người dùng đang cầm điện thoại
 /// chờ cửa mở, vài giây lúc này đáng giá hơn vài giây lúc nửa đêm.
 const POLL_BUSY: u32 = 2;
 
@@ -60,6 +60,8 @@ struct SyncIn {
     ack: Vec<String>,
     #[serde(default)]
     status: String,
+    #[serde(default)]
+    lease_minutes: u32,
     #[serde(default)]
     events: Vec<EventIn>,
 }
@@ -221,10 +223,13 @@ impl Api {
             if !input.status.is_empty() {
                 x.status = clip(&input.status, 200);
             }
+            if input.lease_minutes > 0 {
+                x.lease_minutes = input.lease_minutes;
+            }
         });
 
         let commands = self.store.take_cmds(&m.id, &input.ack);
-        // Máy chủ vừa nhận việc, hoặc vừa có người gõ cửa: bảo agent quay
+        // Máy chủ vừa nhận việc, hoặc vừa có người xin đăng nhập: bảo agent quay
         // lại sớm thay vì ngủ hết năm giây.
         let next_poll = if busy || !commands.is_empty() {
             POLL_BUSY

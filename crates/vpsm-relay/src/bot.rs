@@ -4,24 +4,22 @@
 //! đặt, nhúng thẳng vào Markdown là mở đường cho một cái tên có dấu `*` làm
 //! hỏng cả tin nhắn — hoặc tệ hơn, giả làm chữ của bot.
 
-use crate::store::{now, Cmd, Machine, Store};
+use crate::store::{now, Cmd, Machine, MsgKind, Store};
 use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::Arc;
 use vpsm_tg::{Bot, Button, Event, Update};
 
-/// Thời hạn mặc định của một lần mở cửa.
-const DEFAULT_MINUTES: u32 = 15;
-
 /// Danh sách lệnh để Telegram gợi ý khi người dùng gõ `/`.
 pub const COMMANDS: &[(&str, &str)] = &[
-    ("them", "Xin mã để nhận một máy mới"),
-    ("may", "Danh sách máy đã liên kết"),
-    ("mo", "Mở cửa RDP cho một IP"),
-    ("dong", "Đóng cửa RDP ngay"),
-    ("trangthai", "Máy đang đóng hay mở"),
-    ("huy", "Huỷ liên kết một máy"),
-    ("giupdo", "Hướng dẫn dùng"),
+    ("start", "Bắt đầu và xem hướng dẫn"),
+    ("add", "Lấy mã để thêm một máy"),
+    ("machines", "Danh sách máy đã liên kết"),
+    ("open", "Cho phép một địa chỉ đăng nhập"),
+    ("close", "Khoá cổng, thu hồi hết quyền"),
+    ("status", "Máy đang khoá hay đang mở"),
+    ("unblock", "Bỏ chặn một địa chỉ"),
+    ("unlink", "Huỷ liên kết một máy"),
 ];
 
 pub struct Service {
@@ -36,7 +34,23 @@ impl Service {
         match &u.event {
             Event::Text(t) => {
                 let reply = self.on_text(&u, t);
-                self.say(u.chat, &reply);
+                // Xoá dòng lệnh người dùng vừa gõ: nó không mang thông tin
+                // gì sau khi đã được trả lời, mà để lại thì khung chat toàn
+                // là `/trangthai` nối nhau.
+                if t.starts_with('/') {
+                    self.bot.delete(u.chat, u.message);
+                }
+                if reply.is_empty() {
+                    return;
+                }
+                // Trả lời lệnh cũng chỉ giữ một bản: hỏi trạng thái mười lần
+                // thì chỉ nên còn câu trả lời mới nhất.
+                match self.store.of_chat(u.chat).first() {
+                    Some(m) => self.say_once(&m.clone(), MsgKind::Reply, &reply, &[]),
+                    None => {
+                        self.say(u.chat, &reply);
+                    }
+                }
             }
             Event::Pressed { callback_id, data } => {
                 let (toast, rewrite) = self.on_press(&u, data);
@@ -48,18 +62,34 @@ impl Service {
         }
     }
 
-    fn say(&self, chat: i64, text: &str) {
+    /// Gửi một tin, trả về `message_id` (0 nếu hỏng).
+    fn say(&self, chat: i64, text: &str) -> i64 {
+        self.say_buttons(chat, text, &[])
+    }
+
+    fn say_buttons(&self, chat: i64, text: &str, buttons: &[Button]) -> i64 {
         if text.is_empty() {
-            return;
+            return 0;
         }
-        if let Err(e) = self.bot.send(chat, text, &[]) {
-            eprintln!("[WARN] không gửi được tin cho {chat}: {e}");
+        match self.bot.send(chat, text, buttons) {
+            Ok(id) => id,
+            Err(e) => {
+                eprintln!("[WARN] không gửi được tin cho {chat}: {e}");
+                0
+            }
         }
     }
 
-    fn say_buttons(&self, chat: i64, text: &str, buttons: &[Button]) {
-        if let Err(e) = self.bot.send(chat, text, buttons) {
-            eprintln!("[WARN] không gửi được tin cho {chat}: {e}");
+    /// Gửi tin và xoá tin cùng loại trước đó của máy này.
+    ///
+    /// Khung chat chỉ nên giữ MỘT tin báo sống cho mỗi máy. Không dọn thì
+    /// một đêm bị quét là sáng ra vài chục tin giống nhau, và tin đáng đọc
+    /// trôi lên tận đâu.
+    fn say_once(&self, m: &Machine, kind: MsgKind, text: &str, buttons: &[Button]) {
+        let id = self.say_buttons(m.chat, text, buttons);
+        let old = self.store.swap_msg(&m.id, kind, id);
+        if old != 0 && old != id {
+            self.bot.delete(m.chat, old);
         }
     }
 
@@ -70,13 +100,14 @@ impl Service {
         let machines = self.store.of_chat(u.chat);
 
         match cmd.as_str() {
-            "/start" | "/giupdo" | "/help" | "/batdau" => help(&machines),
-            "/them" | "/add" | "/themmay" => self.new_claim(u),
-            "/may" | "/list" | "/machines" => self.list(&machines),
-            "/trangthai" | "/status" => self.status(u.chat, &machines),
-            "/mo" | "/open" => self.open(u.chat, &machines, &rest),
-            "/dong" | "/close" => self.close(u.chat, &machines),
-            "/huy" | "/unlink" => self.ask_unlink(u.chat, &machines),
+            "/start" | "/help" | "/giupdo" | "/batdau" => help(&machines),
+            "/add" | "/them" | "/themmay" => self.new_claim(u),
+            "/machines" | "/list" | "/may" => self.list(&machines),
+            "/status" | "/trangthai" => self.status(u.chat, &machines),
+            "/open" | "/mo" => self.open(u.chat, &machines, &rest),
+            "/close" | "/dong" => self.close(u.chat, &machines),
+            "/unblock" | "/bochan" => self.offer_unblock(u.chat, &machines),
+            "/unlink" | "/huy" => self.ask_unlink(u.chat, &machines),
             _ => {
                 // Người dùng hay dán ngược: cầm mã máy chủ vừa cấp rồi gửi
                 // lại vào đây. Nói rõ mã phải đi về phía nào.
@@ -89,7 +120,7 @@ impl Service {
                 if machines.is_empty() {
                     return help(&machines);
                 }
-                "Không hiểu lệnh này. Gõ /giupdo để xem danh sách lệnh.".to_string()
+                "Không hiểu lệnh này. Gõ /help để xem danh sách lệnh.".to_string()
             }
         }
     }
@@ -103,9 +134,10 @@ impl Service {
         };
         let code = self.store.new_claim(u.chat, &who);
         format!(
-            "Mã nhận máy: {}\n\nTrên máy chủ: mở VPS Manager, thẻ \"Đăng nhập nâng cao\", \
-             dán mã này vào ô rồi bấm Liên kết.\n\nMã sống 10 phút và chỉ nhận được một máy. \
-             Cần thêm máy nữa thì nhắn /them lần nữa.",
+            "🔑 Mã nhận máy\n\n{}\n\n\
+             Trên máy chủ: mở VPS Manager → thẻ \"Đăng nhập nâng cao\" → dán mã vào ô → \
+             bấm Liên kết.\n\n\
+             ⏳ Mã sống 10 phút, nhận đúng một máy. Cần thêm máy thì nhắn /add lần nữa.",
             group(&code)
         )
     }
@@ -115,16 +147,19 @@ impl Service {
             return no_machine();
         }
         let t = now();
-        let mut out = String::from("Máy đã liên kết:\n");
+        let mut out = format!("🖥 {} máy đã liên kết\n", machines.len());
         for m in machines {
-            let song = if m.alive(t) {
-                String::new()
+            if m.alive(t) {
+                out.push_str(&format!("\n🟢 {}", m.label()));
+                if !m.status.is_empty() {
+                    out.push_str(&format!("\n     {}", m.status));
+                }
             } else {
-                format!(" — mất liên lạc {}", ago(t.saturating_sub(m.last_seen)))
-            };
-            out.push_str(&format!("\n• {}{}", m.label(), song));
-            if !m.status.is_empty() && m.alive(t) {
-                out.push_str(&format!("\n  {}", m.status));
+                out.push_str(&format!(
+                    "\n🔴 {}\n     mất liên lạc {} trước",
+                    m.label(),
+                    ago(t.saturating_sub(m.last_seen))
+                ));
             }
         }
         out
@@ -146,10 +181,42 @@ impl Service {
             [] => no_machine(),
             [m] => {
                 self.store.push_cmd(&m.id, Cmd::simple("close", "lệnh /dong"));
-                format!("Đã bảo {} đóng cửa và thu hết giấy phép.{}", m.label(), late(m))
+                format!("🔒 Đã khoá cổng {} và thu hồi hết quyền.{}", m.label(), late(m))
             }
             _ => {
-                self.pick(chat, machines, "c", "Đóng cửa máy nào?");
+                self.pick(chat, machines, "c", "Khoá cổng máy nào?");
+                String::new()
+            }
+        }
+    }
+
+    /// Đưa ra các IP vừa chặn từ Telegram, mỗi cái một nút gỡ.
+    fn offer_unblock(&self, chat: i64, machines: &[Machine]) -> String {
+        match machines {
+            [] => no_machine(),
+            [m] => {
+                let fresh = self.store.get(&m.id).unwrap_or_else(|| m.clone());
+                if fresh.blocked.is_empty() {
+                    return format!(
+                        "Chưa chặn địa chỉ nào từ Telegram cho {}.\n\n\
+                         Danh sách chặn đầy đủ nằm trong VPS Manager, thẻ Bảo mật.",
+                        m.label()
+                    );
+                }
+                let buttons: Vec<Button> = fresh
+                    .blocked
+                    .iter()
+                    .map(|ip| Button::new(format!("↩️ Bỏ chặn {ip}"), format!("n:{}:{ip}", m.id)))
+                    .collect();
+                self.say_buttons(
+                    chat,
+                    &format!("Các địa chỉ vừa chặn tại {}. Gỡ cái nào?", m.label()),
+                    &buttons,
+                );
+                String::new()
+            }
+            _ => {
+                self.pick(chat, machines, "N", "Bỏ chặn ở máy nào?");
                 String::new()
             }
         }
@@ -171,33 +238,33 @@ impl Service {
         }
         let mut parts = rest.split_whitespace();
         let ip = parts.next().unwrap_or("");
-        let minutes = parts
-            .next()
-            .and_then(|s| s.parse::<u32>().ok())
-            .unwrap_or(DEFAULT_MINUTES)
-            .clamp(1, 1440);
+        // Gõ kèm số phút thì theo người dùng; không gõ thì theo cấu hình máy.
+        let asked = parts.next().and_then(|s| s.parse::<u32>().ok());
+        let minutes = asked.unwrap_or(0).min(1440);
 
         if ip.is_empty() {
-            // Không nói IP nào: đưa ra những địa chỉ vừa gõ cửa, vì gần như
-            // bao giờ cũng là một trong số đó.
+            // Không nói IP nào: đưa ra những địa chỉ vừa xin đăng nhập, vì
+            // gần như bao giờ cũng là một trong số đó.
             return match machines {
                 [m] => self.offer_knocks(chat, m),
                 _ => {
-                    self.pick(chat, machines, "k", "Mở cửa máy nào?");
+                    self.pick(chat, machines, "k", "Cho phép ở máy nào?");
                     String::new()
                 }
             };
         }
 
         if IpAddr::from_str(ip).is_err() {
-            return format!("\"{ip}\" không phải một địa chỉ IP. Ví dụ: /mo 1.2.3.4");
+            return format!("⚠️ \"{ip}\" không phải một địa chỉ IP. Ví dụ: /open 1.2.3.4");
         }
 
         match machines {
             [m] => {
                 self.store.push_cmd(&m.id, Cmd::open(ip, minutes, "lệnh /mo"));
+                let shown = if minutes == 0 { m.lease() } else { minutes };
                 format!(
-                    "Đã mở cửa {} cho {ip} trong {minutes} phút.{}",
+                    "🔓 Đã cho {ip} đăng nhập {}.\n\nCổng mở {shown} phút để kết nối; quyền \
+                     tự gia hạn trong lúc còn phiên.{}",
                     m.label(),
                     late(m)
                 )
@@ -207,23 +274,19 @@ impl Service {
                     .iter()
                     .map(|m| Button::new(m.label(), format!("o:{}:{ip}|{minutes}", m.id)))
                     .collect();
-                self.say_buttons(
-                    chat,
-                    &format!("Mở cho {ip} trong {minutes} phút — máy nào?"),
-                    &buttons,
-                );
+                self.say_buttons(chat, &format!("Cho {ip} đăng nhập vào máy nào?"), &buttons);
                 String::new()
             }
         }
     }
 
-    /// Đưa ra danh sách IP vừa gõ cửa của một máy, mỗi IP một nút.
+    /// Đưa ra danh sách IP vừa xin đăng nhập vào một máy, mỗi IP một nút.
     fn offer_knocks(&self, chat: i64, m: &Machine) -> String {
         let fresh = self.store.get(&m.id).unwrap_or_else(|| m.clone());
         if fresh.knocks.is_empty() {
             return format!(
-                "Chưa thấy ai gõ cửa {} gần đây. Muốn mở cho một địa chỉ cụ thể thì gõ: \
-                 /mo 1.2.3.4",
+                "Chưa có yêu cầu đăng nhập nào vào {} gần đây.\n\n\
+                 Muốn cho phép một địa chỉ cụ thể thì gõ:\n/open 1.2.3.4",
                 m.label()
             );
         }
@@ -233,14 +296,18 @@ impl Service {
             .iter()
             .map(|k| {
                 Button::new(
-                    format!("{} — {} trước", k.ip, ago(t.saturating_sub(k.at))),
-                    format!("o:{}:{}|{DEFAULT_MINUTES}", m.id, k.ip),
+                    format!("✅ {} — {} trước", k.ip, ago(t.saturating_sub(k.at))),
+                    format!("o:{}:{}|0", m.id, k.ip),
                 )
             })
             .collect();
         self.say_buttons(
             chat,
-            &format!("Những địa chỉ vừa gõ cửa {}. Mở cho địa chỉ nào?", m.label()),
+            &format!(
+                "Các địa chỉ vừa xin đăng nhập vào {}. Cho phép địa chỉ nào? Cổng sẽ mở {} phút.",
+                m.label(),
+                m.lease()
+            ),
             &buttons,
         );
         String::new()
@@ -285,17 +352,62 @@ impl Service {
         match verb {
             "o" => {
                 let (ip, minutes) = match arg.split_once('|') {
-                    Some((ip, mm)) => (ip, mm.parse().unwrap_or(DEFAULT_MINUTES)),
-                    None => (arg, DEFAULT_MINUTES),
+                    Some((ip, mm)) => (ip, mm.parse().unwrap_or(0)),
+                    None => (arg, 0),
                 };
                 if IpAddr::from_str(ip).is_err() {
                     return ("Địa chỉ không hợp lệ".into(), None);
                 }
                 self.store.push_cmd(&m.id, Cmd::open(ip, minutes, &who));
+                // 0 nghĩa là "theo cấu hình của máy"; hiện lại con số thật
+                // chứ không in số 0 ra cho người dùng đọc.
+                let minutes = if minutes == 0 { m.lease() } else { minutes };
                 (
                     format!("Đã mở cho {ip}"),
                     Some(format!(
-                        "Đã mở {} cho {ip} trong {minutes} phút — {who} duyệt.{}",
+                        "🔓 Đã cho {ip} đăng nhập {} — {who} duyệt.\n\n\
+                         Cổng mở {minutes} phút để kết nối. Vào được rồi thì cứ làm việc — \
+                         quyền tự gia hạn trong lúc còn phiên, và hết hạn {minutes} phút sau \
+                         khi bạn ngắt kết nối.{}",
+                        m.label(),
+                        late(&m)
+                    )),
+                )
+            }
+            "b" => {
+                let ip = arg;
+                if IpAddr::from_str(ip).is_err() {
+                    return ("Địa chỉ không hợp lệ".into(), None);
+                }
+                self.store.push_cmd(&m.id, Cmd::block(ip, &who));
+                self.store.remember_block(&m.id, ip);
+                // Kèm sẵn đường gỡ. Chặn nhầm chính địa chỉ của mình là mất
+                // luôn đường vào máy để mà mở app ra bỏ chặn, nên lối thoát
+                // phải nằm ngay đây chứ không phải trong app.
+                self.say_buttons(
+                    u.chat,
+                    &format!(
+                        "🚫 Đã chặn {ip} tại {} — {who} bấm.\n\n\
+                         Địa chỉ này mất mọi đường vào máy, kể cả khi gõ đúng mật khẩu.\n\
+                         Bấm nhầm thì gỡ lại ngay bên dưới, hoặc nhắn /unblock bất cứ lúc nào.{}",
+                        m.label(),
+                        late(&m)
+                    ),
+                    &[Button::new("↩️ Bỏ chặn lại", format!("n:{}:{ip}", m.id))],
+                );
+                (format!("Đã chặn {ip}"), None)
+            }
+            "n" => {
+                let ip = arg;
+                if IpAddr::from_str(ip).is_err() {
+                    return ("Địa chỉ không hợp lệ".into(), None);
+                }
+                self.store.push_cmd(&m.id, Cmd::unblock(ip, &who));
+                self.store.forget_block(&m.id, ip);
+                (
+                    format!("Đã bỏ chặn {ip}"),
+                    Some(format!(
+                        "↩️ Đã bỏ chặn {ip} tại {} — {who} bấm.{}",
                         m.label(),
                         late(&m)
                     )),
@@ -306,7 +418,7 @@ impl Service {
                 (
                     "Đã đóng".into(),
                     Some(format!(
-                        "Đã đóng cửa {} và thu hết giấy phép — {who} bấm.{}",
+                        "🔒 Đã khoá cổng {} và thu hồi hết quyền — {who} bấm.{}",
                         m.label(),
                         late(&m)
                     )),
@@ -324,13 +436,17 @@ impl Service {
                 self.offer_knocks(u.chat, &m);
                 ("".into(), None)
             }
+            "N" => {
+                self.offer_unblock(u.chat, std::slice::from_ref(&m));
+                ("".into(), None)
+            }
             "u" => {
                 self.say_buttons(
                     u.chat,
                     &format!(
-                        "Huỷ liên kết {}?\n\nSau khi huỷ, máy sẽ tắt cửa gác và mở lại cổng RDP \
-                         theo danh sách IP tĩnh của nó. Nếu danh sách đó không có địa chỉ của \
-                         bạn thì bạn sẽ mất đường vào máy.",
+                        "Huỷ liên kết {}?\n\nSau khi huỷ, máy sẽ tắt duyệt đăng nhập và mở \
+                         lại cổng RDP theo danh sách IP tĩnh của nó. Nếu danh sách đó không có \
+                         địa chỉ của bạn thì bạn sẽ mất đường vào máy.",
                         m.label()
                     ),
                     &[
@@ -348,69 +464,89 @@ impl Service {
                 (
                     "Đã huỷ liên kết".into(),
                     Some(format!(
-                        "Đã huỷ liên kết {} — {who} bấm.\n\nMáy sẽ tắt cửa gác và mở lại cổng \
-                         theo danh sách IP tĩnh ngay khi nhận được tin.",
+                        "Đã huỷ liên kết {} — {who} bấm.\n\nMáy sẽ tắt duyệt đăng nhập và mở \
+                         lại cổng theo danh sách IP tĩnh ngay khi nhận được tin.",
                         m.label()
                     )),
                 )
             }
-            "x" => ("".into(), Some("Thôi, không làm gì cả.".into())),
+            // Bỏ qua thì xoá hẳn tin báo. Để lại một dòng "thôi không làm
+            // gì cả" chỉ là thêm rác vào đúng chỗ người dùng vừa dọn.
+            "x" => {
+                self.bot.delete(u.chat, u.message);
+                ("Đã bỏ qua".into(), None)
+            }
             _ => ("Nút này không còn dùng được".into(), None),
         }
     }
 
     // ------------------------------------------------------------- tin báo
 
-    /// Có người gõ vào cổng RDP đang đóng.
+    /// Có người xin đăng nhập vào cổng RDP đang khoá.
     pub fn notify_knock(&self, m: &Machine, ip: &str) {
-        if !m.linked() {
-            return;
-        }
+        let text = format!(
+            "🔔 Yêu cầu đăng nhập RDP\n\n\
+             🖥 {}\n\
+             🌐 {ip}\n\n\
+             Là bạn thì bấm Cho phép — cổng mở {} phút để bạn kết nối.\n\
+             Không phải bạn thì bỏ qua, cổng vẫn khoá.",
+            m.label(),
+            m.lease()
+        );
+        // Một nút duyệt, không bắt chọn thời hạn. Thời hạn là một thiết lập
+        // trong app, không phải quyết định đưa ra lúc điện thoại đang rung.
+        // Gửi 0 để máy tự lấy cấu hình của nó: người dùng đổi thiết lập thì
+        // có hiệu lực ngay, không phải đợi máy chủ biết.
         let buttons = vec![
             Button::new(
-                format!("Mở {DEFAULT_MINUTES} phút cho {ip}"),
-                format!("o:{}:{ip}|{DEFAULT_MINUTES}", m.id),
+                "✅ Cho phép vào".to_string(),
+                format!("o:{}:{ip}|0", m.id),
             ),
-            Button::new("Mở 60 phút", format!("o:{}:{ip}|60", m.id)),
+            Button::new("🚫 Chặn hẳn IP này", format!("b:{}:{ip}", m.id)),
+            Button::new("✖️ Bỏ qua", format!("x:{}:", m.id)),
         ];
-        self.say_buttons(
-            m.chat,
-            &format!(
-                "Có người đang gõ cửa RDP {}\nTừ địa chỉ: {ip}\n\nNếu là bạn thì bấm mở; \
-                 không phải thì cứ kệ, cửa vẫn đóng.",
-                m.label()
-            ),
-            &buttons,
-        );
+        self.notice(m, &text, &buttons);
     }
 
     /// Có người đăng nhập được vào máy.
     pub fn notify_login(&self, m: &Machine, user: &str, ip: &str) {
-        if !m.linked() {
-            return;
-        }
-        self.say(
-            m.chat,
-            &format!(
-                "Đã có người đăng nhập {}\nTài khoản: {user}\nTừ địa chỉ: {ip}\n\n\
-                 Không phải bạn thì đổi mật khẩu ngay, rồi bấm /dong để cắt đường vào.",
-                m.label()
-            ),
+        let text = format!(
+            "✅ Đã đăng nhập thành công\n\n\
+             🖥 {}\n\
+             👤 {user}\n\
+             🌐 {ip}\n\n\
+             Không phải bạn? Khoá cổng rồi đổi mật khẩu ngay.",
+            m.label()
         );
+        let mut buttons = vec![Button::new("🔒 Khoá cổng ngay", format!("c:{}:", m.id))];
+        // Đăng nhập tại console không có địa chỉ nào để chặn, nên không bày
+        // ra một cái nút bấm vào thì báo lỗi.
+        if IpAddr::from_str(ip).is_ok() {
+            buttons.push(Button::new("🚫 Chặn hẳn IP này", format!("b:{}:{ip}", m.id)));
+        }
+        self.notice(m, &text, &buttons);
     }
 
     /// Máy vừa tự chặn một địa chỉ dò mật khẩu.
     pub fn notify_blocked(&self, m: &Machine, ip: &str, tries: u32) {
+        let text = format!(
+            "🛡 Đã tự chặn một địa chỉ dò mật khẩu\n\n\
+             🖥 {}\n\
+             🌐 {ip} — sai {tries} lần",
+            m.label()
+        );
+        self.notice(m, &text, &[]);
+    }
+
+    /// Gửi một tin báo: bỏ qua bản sao, và dọn tin báo cũ của cùng máy.
+    fn notice(&self, m: &Machine, text: &str, buttons: &[Button]) {
         if !m.linked() {
             return;
         }
-        self.say(
-            m.chat,
-            &format!(
-                "Đã tự chặn {ip} tại {} — sai mật khẩu {tries} lần.",
-                m.label()
-            ),
-        );
+        if !self.store.allow_notice(&m.id, text) {
+            return;
+        }
+        self.say_once(m, MsgKind::Notice, text, buttons);
     }
 
     /// Vừa nhận thêm một máy.
@@ -424,9 +560,13 @@ impl Service {
         self.say(
             m.chat,
             &format!(
-                "Đã nhận máy {}\nHệ điều hành: {}\nĐịa chỉ: {}\n\nKhông phải máy của bạn? \
-                 Nhắn /huy để bỏ ngay.\n\nTừ giờ mỗi lần có người gõ cửa RDP máy này, bạn sẽ \
-                 nhận được tin ở đây kèm nút duyệt.",
+                "🤝 Đã nhận máy\n\n\
+                 🖥 {}\n\
+                 💽 {}\n\
+                 🌐 {}\n\n\
+                 Không phải máy của bạn? Nhắn /huy để bỏ ngay.\n\n\
+                 Từ giờ mỗi lần có người xin đăng nhập RDP vào máy này, bạn sẽ nhận được \
+                 tin ở đây kèm nút duyệt.",
                 m.label(),
                 if m.os.is_empty() { "không rõ" } else { &m.os },
                 if m.last_ip.is_empty() { "không rõ" } else { &m.last_ip },
@@ -442,8 +582,8 @@ impl Service {
         self.say(
             m.chat,
             &format!(
-                "{} đã huỷ liên kết từ phía máy chủ. Bot sẽ không nhận thêm lệnh nào \
-                 cho máy này nữa.",
+                "🔌 {} đã huỷ liên kết từ phía máy chủ.\n\n\
+                 Bot sẽ không nhận thêm lệnh nào cho máy này nữa.",
                 m.label()
             ),
         );
@@ -497,8 +637,9 @@ fn late(m: &Machine) -> String {
 }
 
 fn no_machine() -> String {
-    "Chưa có máy nào liên kết với tài khoản này.\n\nNhắn /them để xin mã, rồi dán mã đó vào \
-     VPS Manager trên máy chủ (thẻ \"Đăng nhập nâng cao\")."
+    "👋 Chưa có máy nào liên kết với tài khoản này.\n\n\
+     Nhắn /add để lấy mã, rồi dán mã đó vào VPS Manager trên máy chủ \
+     (thẻ \"Đăng nhập nâng cao\")."
         .to_string()
 }
 
@@ -519,16 +660,16 @@ fn help(machines: &[Machine]) -> String {
     if machines.is_empty() {
         return no_machine();
     }
-    "VPS Manager — duyệt đăng nhập RDP\n\n\
-     /them  xin mã để nhận thêm một máy\n\
-     /may  danh sách máy đã liên kết\n\
-     /mo  mở cửa cho một IP (mặc định 15 phút)\n\
-     /mo 1.2.3.4 60  mở cho địa chỉ đó 60 phút\n\
-     /dong  đóng cửa và thu hết giấy phép\n\
-     /trangthai  máy đang đóng hay mở\n\
-     /huy  huỷ liên kết một máy\n\n\
-     Mỗi lần có người gõ cửa, bot nhắn vào đây kèm nút duyệt — thường thì chỉ cần bấm nút, \
-     không phải gõ lệnh nào."
+    "🛡 VPS Manager — duyệt đăng nhập RDP\n\n\
+     ➕ /add — lấy mã để thêm một máy\n\
+     🖥 /machines — danh sách máy đã liên kết\n\
+     ✅ /open — cho phép một địa chỉ đăng nhập\n\
+     ✅ /open 1.2.3.4 60 — cho phép địa chỉ đó trong 60 phút\n\
+     🔒 /close — khoá cổng, thu hồi hết quyền\n\
+     📊 /status — máy đang khoá hay đang mở\n\
+     ↩️ /unblock — bỏ chặn một địa chỉ\n\
+     🔌 /unlink — huỷ liên kết một máy\n\n\
+     Thường thì không phải gõ lệnh nào: có ai xin đăng nhập là bot nhắn ngay kèm nút duyệt."
         .to_string()
 }
 

@@ -557,7 +557,7 @@ fn page_header(index: i32) -> (&'static str, &'static str) {
         1 => ("Tài khoản & RDP", "Tài khoản Windows và cổng kết nối từ xa"),
         2 => (
             "Đăng nhập nâng cao",
-            "Đóng cổng RDP, duyệt từng lần đăng nhập qua Telegram",
+            "Khoá cổng RDP, duyệt từng lần đăng nhập qua Telegram",
         ),
         3 => ("Bảo mật", "Giới hạn IP, chặn IP và chống dò mật khẩu"),
         4 => ("ngocrongonline.com", "Tải công cụ hỗ trợ"),

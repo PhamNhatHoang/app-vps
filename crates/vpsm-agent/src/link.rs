@@ -4,9 +4,9 @@
 //! canh tường lửa mỗi hai giây, còn vòng này chờ mạng và có thể treo hàng
 //! chục giây ở một lượt gọi.
 //!
-//! Ranh giới trách nhiệm: luồng này KHÔNG tự sửa tường lửa hay giấy phép.
+//! Ranh giới trách nhiệm: luồng này KHÔNG tự sửa tường lửa hay quyền truy cập.
 //! Nó chỉ đẩy lệnh đã duyệt sang vòng chính qua kênh, vì chỉ nên có đúng một
-//! luồng đọc-sửa-ghi tệp giấy phép.
+//! luồng đọc-sửa-ghi tệp quyền truy cập.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -162,7 +162,7 @@ pub fn run(stop: Arc<AtomicBool>, shared: Arc<Shared>, tx: Sender<relay::Cmd>) {
 
         handle_requests(&client, &cfg, &mut ident, &shared);
 
-        let wait = sync_once(&client, &shared, &tx, &mut ident);
+        let wait = sync_once(&client, &shared, &tx, &mut ident, cfg.lease_minutes());
         sleep_until(&stop, wait);
     }
 }
@@ -242,9 +242,10 @@ fn sync_once(
     shared: &Shared,
     tx: &Sender<relay::Cmd>,
     ident: &mut Identity,
+    lease_minutes: u32,
 ) -> Duration {
     // Chỉ xoá khỏi hàng SAU khi máy chủ nhận được: lượt gọi hỏng thì tin
-    // nhắn "có người gõ cửa" phải còn đó để gửi lại.
+    // nhắn "có người xin đăng nhập" phải còn đó để gửi lại.
     let events = shared.events.lock().expect("hàng sự kiện bị nhiễm độc").clone();
     let acks = shared.acks.lock().expect("hàng xác nhận bị nhiễm độc").clone();
     let status = shared.status.lock().expect("dòng trạng thái bị nhiễm độc").clone();
@@ -252,6 +253,7 @@ fn sync_once(
     let req = SyncReq {
         ack: acks.clone(),
         status,
+        lease_minutes,
         events: events.clone(),
     };
 
@@ -273,7 +275,7 @@ fn sync_once(
                 // họ gõ mã lần nữa, hoặc khi huỷ liên kết.
             });
             // Gọi được máy chủ mà chưa ai nhận máy thì vẫn là không có ai
-            // duyệt được — với cửa gác, hai chuyện đó hỏng như nhau.
+            // duyệt được — với duyệt đăng nhập, hai chuyện đó hỏng như nhau.
             if res.linked {
                 shared.mark_healthy(now);
             }

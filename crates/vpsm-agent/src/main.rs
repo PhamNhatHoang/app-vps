@@ -1,7 +1,7 @@
 //! Dịch vụ nền của VPS Manager.
 //!
 //! Chạy dưới SYSTEM, không phụ thuộc phiên đăng nhập nào. Đây là chỗ duy
-//! nhất ghi quy tắc tường lửa khi cửa gác bật, và là chỗ duy nhất nói
+//! nhất ghi quy tắc tường lửa khi duyệt đăng nhập bật, và là chỗ duy nhất nói
 //! chuyện với Telegram.
 //!
 //! Hai cách chạy:

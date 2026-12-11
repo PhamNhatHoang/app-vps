@@ -7,13 +7,13 @@
 //! # Vì sao phải là dịch vụ
 //!
 //! Giao diện chạy trong phiên đăng nhập, nên nó biến mất đúng lúc cần canh
-//! nhất: khi chưa ai đăng nhập. Cửa gác phải gác được một máy vừa khởi
+//! nhất: khi chưa ai đăng nhập. Duyệt đăng nhập phải gác được một máy vừa khởi
 //! động lại và chưa có ai vào — việc đó chỉ dịch vụ chạy dưới SYSTEM mới
 //! làm được.
 //!
 //! # Tự chạy lại khi chết
 //!
-//! Dịch vụ chết mà cổng RDP đang đóng thì không còn ai mở cửa. Vì vậy dịch
+//! Dịch vụ chết mà cổng RDP đang khoá thì không còn ai mở được. Vì vậy dịch
 //! vụ được đặt sẵn hành động khôi phục: Windows tự khởi động lại nó sau 10
 //! giây, cho cả ba lần hỏng đầu tiên.
 

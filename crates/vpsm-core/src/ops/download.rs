@@ -277,7 +277,7 @@ pub fn fetch(
 
 /// Giải nén nếu tệp là kho nén và máy có sẵn công cụ.
 ///
-/// Rust chưa có thư viện giải nén RAR dùng được về mặt giấy phép, mà toàn bộ
+/// Rust chưa có thư viện giải nén RAR dùng được về mặt quyền truy cập, mà toàn bộ
 /// công cụ NRO đều đóng gói .rar. Thay vì cài thêm thư viện, chương trình
 /// dùng 7-Zip hoặc WinRAR nếu máy đã có, và nói thẳng khi không có — tốt hơn
 /// là im lặng để lại một tệp người dùng không mở được.
