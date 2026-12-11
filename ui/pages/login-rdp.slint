@@ -4,7 +4,7 @@ import { Card } from "../components/card.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
 import { Badge } from "../components/badge.slint";
-import { ListView } from "std-widgets.slint";
+import { ScrollList } from "../components/scroll-list.slint";
 
 // Tab "Đăng nhập & RDP": tài khoản Windows và cổng kết nối.
 //
@@ -26,7 +26,7 @@ export component LoginRdpPage inherits VerticalLayout {
             title: "Tài khoản đăng nhập";
             subtitle: "Chọn một tài khoản rồi đổi tên hoặc đặt mật khẩu mới.";
 
-            ListView {
+            ScrollList {
                 vertical-stretch: 1;
                 for row in Login.accounts: Rectangle {
                     height: 40px;
@@ -115,7 +115,7 @@ export component LoginRdpPage inherits VerticalLayout {
             Card {
                 title: "Đổi tên đăng nhập";
                 subtitle: Login.selected == ""
-                    ? "Hãy chọn một tài khoản ở danh sách bên cạnh."
+                    ? "Chọn một tài khoản ở danh sách bên cạnh."
                     : "Đang đổi tên: " + Login.selected;
 
                 HorizontalLayout {
@@ -136,7 +136,7 @@ export component LoginRdpPage inherits VerticalLayout {
                 }
 
                 Text {
-                    text: "Hồ sơ, tệp và quyền giữ nguyên — chỉ tên gõ vào ô đăng nhập đổi. Nhớ tên mới trước khi đóng phiên RDP hiện tại.";
+                    text: "Hồ sơ, tệp và quyền giữ nguyên. Nhớ tên mới trước khi đóng phiên RDP.";
                     font-size: 10px;
                     color: Theme.text-faint;
                     wrap: word-wrap;
@@ -211,7 +211,7 @@ export component LoginRdpPage inherits VerticalLayout {
     Card {
         vertical-stretch: 0;
         title: "Cổng kết nối RDP";
-        subtitle: "Đổi khỏi 3389 làm các đợt quét cổng tự động bỏ qua máy chủ.";
+        subtitle: "Đổi khỏi 3389 để máy quét tự động bỏ qua.";
 
         HorizontalLayout {
             spacing: 12px;
@@ -295,7 +295,7 @@ export component LoginRdpPage inherits VerticalLayout {
         }
 
         Text {
-            text: "Cổng mới có hiệu lực sau khi khởi động lại máy chủ. Lần kết nối sau phải gõ địa-chỉ:cổng-mới.";
+            text: "Có hiệu lực sau khi khởi động lại máy. Lần sau kết nối bằng địa-chỉ:cổng.";
             font-size: 10px;
             color: Theme.text-faint;
             wrap: word-wrap;

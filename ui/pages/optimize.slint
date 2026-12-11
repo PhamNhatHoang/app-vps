@@ -4,7 +4,7 @@ import { Card } from "../components/card.slint";
 import { Toggle } from "../components/toggle.slint";
 import { Badge } from "../components/badge.slint";
 import { Button } from "../components/button.slint";
-import { ListView } from "std-widgets.slint";
+import { ScrollList } from "../components/scroll-list.slint";
 
 // Tab "Tối ưu".
 //
@@ -17,7 +17,7 @@ export component OptimizePage inherits VerticalLayout {
     Card {
         vertical-stretch: 1;
         title: "Tinh chỉnh Windows";
-        subtitle: "Mọi mục đều đảo ngược được. Các dịch vụ bảo mật (Windows Update, Defender, Firewall) cố ý không có mặt ở đây.";
+        subtitle: "Mọi mục đều đảo ngược được. Không đụng tới Windows Update, Defender và Firewall.";
 
         if !Shell.is-admin: Rectangle {
             height: 28px;
@@ -37,10 +37,10 @@ export component OptimizePage inherits VerticalLayout {
             }
         }
 
-        // ListView chứ không phải Flickable: Flickable khai báo chiều cao mong
-        // muốn bằng cả nội dung của nó, nên trong layout của thẻ nó giành hết
+        // ScrollList chứ không phải Flickable trần: Flickable khai báo chiều cao
+        // mong muốn bằng cả nội dung của nó, nên trong layout của thẻ nó giành hết
         // phần dư và đẩy hai dòng tiêu đề rời xa nhau.
-        ListView {
+        ScrollList {
             vertical-stretch: 1;
 
             for row[i] in Tuning.rows: Rectangle {

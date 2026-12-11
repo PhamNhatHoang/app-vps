@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { Shell, Tools, ToolRow } from "../globals.slint";
 import { Card } from "../components/card.slint";
 import { Button } from "../components/button.slint";
-import { ListView } from "std-widgets.slint";
+import { ScrollList } from "../components/scroll-list.slint";
 
 // Danh sách tải — dùng chung cho tab "Tiện ích" và hai tab NRO.
 //
@@ -40,7 +40,7 @@ export component ToolsPage inherits VerticalLayout {
             wrap: word-wrap;
         }
 
-        ListView {
+        ScrollList {
             vertical-stretch: 1;
             for row[i] in root.rows: Rectangle {
                 height: 52px;

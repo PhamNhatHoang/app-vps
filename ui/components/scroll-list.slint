@@ -1,0 +1,116 @@
+import { Theme } from "../theme.slint";
+
+// Danh sách cuộn được, kèm thanh cuộn mảnh vẽ theo bảng màu của ứng dụng.
+//
+// Tự dựng thay vì dùng `ListView` của std-widgets, cùng lý do với `Dropdown`:
+// widget dựng sẵn vẽ theo style Fluent của Windows, không theo theme ở đây.
+// Thanh cuộn của nó là một rãnh xám chạy suốt chiều cao thẻ với con trượt dày
+// và sẫm hơn mọi đường nét khác trên trang, lại đè lên cột chữ bên phải.
+//
+// Đổi lại, danh sách ở đây dựng mọi dòng chứ không chỉ dòng đang nhìn thấy
+// như ListView. Các danh sách của ứng dụng đều có trần sẵn (40 hoạt động, 60
+// lần đăng nhập, vài chục mục công cụ) nên không đáng kể; chỗ nào về sau có
+// hàng nghìn dòng thì chỗ đó nên quay lại ListView.
+export component ScrollList inherits Rectangle {
+    // Kích thước riêng không phụ thuộc nội dung: thẻ chứa nó quyết định chiều
+    // cao, phần nội dung dài hơn thì cuộn. Khai báo thẳng ở đây để chiều cao
+    // của danh sách không bao giờ vòng ngược lên chiều cao của thẻ.
+    min-width: 0px;
+    preferred-width: 0px;
+    min-height: 0px;
+    preferred-height: 0px;
+
+    // Chỗ chừa cho thanh cuộn. Luôn chừa, kể cả khi danh sách còn ngắn: để
+    // bề rộng dòng phụ thuộc vào "có cuộn hay không" là tạo một vòng phụ
+    // thuộc (bề rộng dòng → chiều cao nội dung → có cuộn → bề rộng dòng).
+    private property <length> gutter: 10px;
+    private property <length> bar-width: 8px;
+
+    // Quãng còn cuộn được; 0 nghĩa là nội dung vừa khít, không cần thanh cuộn.
+    private property <length> span: max(0px, fl.content-height - fl.height);
+    private property <length> at: -fl.content-y;
+    // Vị trí cuộn lúc bắt đầu kéo con trượt.
+    private property <length> grab;
+
+    // Con trượt dài theo tỉ lệ phần đang nhìn thấy trên toàn bộ nội dung,
+    // nhưng không ngắn hơn 28px: danh sách càng dài con trượt càng bé, bé quá
+    // thì không trỏ trúng.
+    private property <length> thumb-h: max(28px, root.height * (root.height / fl.content-height));
+    // Con trượt chạy hết (height - thumb-h) thì nội dung chạy hết `span`, nên
+    // một pixel chuột kéo bằng chừng này pixel nội dung. Tính từ chiều cao
+    // thật của con trượt chứ không từ tỉ lệ nội dung: khi mức sàn 28px ở trên
+    // có hiệu lực, hai số đó lệch nhau và con trượt sẽ chạy chậm hơn chuột.
+    private property <float> drag-scale: root.span / max(1px, root.height - root.thumb-h);
+    private property <length> thumb-y: (root.height - root.thumb-h)
+        * (root.span > 0px ? root.at / root.span : 0);
+
+    // Danh sách ngắn lại (tải lại, bỏ chặn hết) mà vị trí cuộn cũ còn giữ thì
+    // thẻ hiện ra trống trơn. Mỗi lần quãng đổi thì kéo vị trí về trong quãng.
+    changed span => {
+        fl.content-y = -clamp(root.at, 0px, root.span);
+    }
+
+    clip: true;
+
+    fl := Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+
+        // Kéo chuột không lia danh sách: trên máy để bàn, kéo trong danh sách
+        // là thao tác của chuột trên từng dòng chứ không phải cuộn. Tắt nó đi
+        // thì Flickable chuyển ngay phím chuột xuống dòng bên dưới, không giữ
+        // lại 100ms để đoán xem người dùng định cuộn hay bấm. Bánh xe chuột
+        // vẫn cuộn, và trên màn hình cảm ứng vuốt vẫn lia được.
+        mouse-drag-pan-enabled: false;
+
+        VerticalLayout {
+            alignment: start;
+            padding-right: root.gutter;
+            @children
+        }
+    }
+
+    if root.span > 0px: Rectangle {
+        x: root.width - root.bar-width;
+        y: 0;
+        width: root.bar-width;
+        height: root.height;
+
+        thumb := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.thumb-y;
+            width: bar.has-hover || bar.pressed ? 6px : 4px;
+            height: root.thumb-h;
+            border-radius: self.width / 2;
+            background: bar.pressed
+                ? Theme.text-muted
+                : (bar.has-hover ? Theme.text-faint : Theme.scroll-thumb);
+            animate width, background { duration: 120ms; easing: ease-out; }
+        }
+
+        bar := TouchArea {
+            // Bấm vào chỗ trống của dải thì nhảy tới đó, lấy điểm bấm làm giữa
+            // con trượt; bấm trúng con trượt thì giữ nguyên chỗ đang đứng. Sau
+            // đó kéo đi đâu con trượt theo đó, không cần giữ trúng nó.
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down) {
+                    if (self.mouse-y < root.thumb-y || self.mouse-y > root.thumb-y + root.thumb-h) {
+                        fl.content-y = -clamp(
+                            (self.mouse-y - root.thumb-h / 2) * root.drag-scale,
+                            0px,
+                            root.span);
+                    }
+                    root.grab = root.at;
+                }
+            }
+            moved => {
+                fl.content-y = -clamp(
+                    root.grab + (self.mouse-y - self.pressed-y) * root.drag-scale,
+                    0px,
+                    root.span);
+            }
+        }
+    }
+}

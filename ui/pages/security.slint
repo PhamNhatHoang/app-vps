@@ -5,7 +5,7 @@ import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
 import { Badge } from "../components/badge.slint";
 import { Toggle } from "../components/toggle.slint";
-import { ListView } from "std-widgets.slint";
+import { ScrollList } from "../components/scroll-list.slint";
 
 // Tab "Bảo mật": ba lớp phòng thủ cho cửa RDP.
 //
@@ -15,6 +15,10 @@ import { ListView } from "std-widgets.slint";
 export component SecurityPage inherits VerticalLayout {
     spacing: Theme.gap;
 
+    // Hàng ngang, không phải cột dọc: hai thẻ cùng hàng luôn cao bằng nhau
+    // nên mép trên và mép dưới của chúng thẳng với nhau. Cái giá là thẻ ít
+    // nội dung hơn để lại một khoảng trống ở đáy; giữ chữ trong hai thẻ
+    // này ngắn và cân nhau thì khoảng đó không đáng kể.
     // --- Hàng trên: giới hạn IP | khóa tài khoản ---
     HorizontalLayout {
         spacing: Theme.gap;
@@ -25,7 +29,7 @@ export component SecurityPage inherits VerticalLayout {
             min-width: 0px;
             preferred-width: 0px;
             title: "Giới hạn IP kết nối RDP";
-            subtitle: "Chỉ các địa chỉ trong danh sách gõ được cửa RDP; mọi máy quét khác bị tường lửa chặn trước khi chạm tới dịch vụ.";
+            subtitle: "Chỉ các IP trong danh sách mới kết nối được RDP.";
 
             HorizontalLayout {
                 spacing: 6px;
@@ -63,7 +67,7 @@ export component SecurityPage inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 8px;
                 Text {
-                    text: "Danh sách PHẢI chứa địa chỉ bạn đang kết nối từ đó, nếu không bạn sẽ mất đường vào máy chủ.";
+                    text: "Thiếu IP của bạn trong danh sách là mất đường vào máy.";
                     font-size: 10px;
                     color: #B45309;
                     vertical-alignment: center;
@@ -115,7 +119,7 @@ export component SecurityPage inherits VerticalLayout {
                     Text {
                         text: Security.auto-block-enabled
                             ? Security.auto-block-status
-                            : "Cứ mỗi phút đọc nhật ký và chặn IP sai quá " + Security.auto-block-threshold + " lần trong 30 phút.";
+                            : "Mỗi phút quét nhật ký, chặn IP sai quá " + Security.auto-block-threshold + " lần trong 30 phút.";
                         font-size: 10px;
                         color: Theme.text-faint;
                         wrap: word-wrap;
@@ -133,7 +137,7 @@ export component SecurityPage inherits VerticalLayout {
             }
 
             Text {
-                text: "Không bao giờ chặn địa chỉ bạn đang kết nối từ đó, cũng không chặn địa chỉ vừa đăng nhập thành công.";
+                text: "Không chặn IP của bạn, cũng không chặn IP vừa đăng nhập được.";
                 font-size: 10px;
                 color: #15803D;
                 wrap: word-wrap;
@@ -194,7 +198,7 @@ export component SecurityPage inherits VerticalLayout {
                 HorizontalLayout {
                     padding: 8px;
                     Text {
-                        text: "Khóa tài khoản chặn được kẻ dò mật khẩu, nhưng cũng cho họ cách khóa bạn ra ngoài: chỉ cần gõ sai liên tục. Trên máy chủ mở RDP ra Internet, tự chặn IP ở trên an toàn hơn.";
+                        text: "Kẻ tấn công gõ sai liên tục là khóa được bạn ra ngoài. Tự chặn IP an toàn hơn.";
                         font-size: 10px;
                         font-weight: 600;
                         color: #B45309;
@@ -217,7 +221,7 @@ export component SecurityPage inherits VerticalLayout {
             min-width: 0px;
             preferred-width: 0px;
             title: "IP đã chặn";
-            subtitle: "Dán được cả danh sách dải, cách nhau bằng dấu phẩy hoặc xuống dòng.";
+            subtitle: "Dán được cả danh sách, cách nhau bằng dấu phẩy.";
 
             HorizontalLayout {
                 spacing: 8px;
@@ -243,7 +247,7 @@ export component SecurityPage inherits VerticalLayout {
                 color: Theme.text-faint;
             }
 
-            ListView {
+            ScrollList {
                 vertical-stretch: 1;
                 for row in Security.blocked: Rectangle {
                     height: 36px;
@@ -339,7 +343,7 @@ export component SecurityPage inherits VerticalLayout {
                 color: Theme.text-faint;
             }
 
-            ListView {
+            ScrollList {
                 vertical-stretch: 1;
                 for row in Security.logins: Rectangle {
                     height: 25px;

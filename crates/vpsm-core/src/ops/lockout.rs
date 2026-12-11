@@ -42,7 +42,7 @@ impl Lockout {
 
     pub fn summary(&self) -> String {
         if !self.enabled() {
-            return "Chưa bật — tài khoản không bao giờ bị khóa dù sai bao nhiêu lần".to_string();
+            return "Chưa bật — tài khoản không bị khóa".to_string();
         }
         format!(
             "Khóa {} phút sau {} lần sai trong {} phút",

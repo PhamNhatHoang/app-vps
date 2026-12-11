@@ -65,7 +65,7 @@ pub fn summary() -> String {
 /// dùng nên kết quả của nó phụ thuộc vào máy đang chạy test.
 fn describe(list: &[String]) -> String {
     match list.len() {
-        0 => "Bất kỳ máy nào cũng gõ được cửa RDP".to_string(),
+        0 => "Mọi IP đều kết nối được".to_string(),
         1 => format!("Chỉ {} kết nối được", list[0]),
         n => format!("Chỉ {n} địa chỉ kết nối được: {}", list.join(", ")),
     }
@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn mo_ta_phan_biet_duoc_ba_trang_thai() {
         let none: Vec<String> = Vec::new();
-        assert_eq!(describe(&none), "Bất kỳ máy nào cũng gõ được cửa RDP");
+        assert_eq!(describe(&none), "Mọi IP đều kết nối được");
 
         let one = vec!["1.2.3.4".to_string()];
         assert_eq!(describe(&one), "Chỉ 1.2.3.4 kết nối được");

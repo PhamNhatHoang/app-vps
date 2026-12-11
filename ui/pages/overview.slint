@@ -3,7 +3,7 @@ import { Shell, Metrics, InfoRow, ActivityItem } from "../globals.slint";
 import { MetricCard } from "../components/metric-card.slint";
 import { ActionButton } from "../components/action-button.slint";
 import { Dropdown } from "../components/dropdown.slint";
-import { ListView } from "std-widgets.slint";
+import { ScrollList } from "../components/scroll-list.slint";
 
 // Tab "Tổng quan".
 //
@@ -229,9 +229,9 @@ export component OverviewPage inherits VerticalLayout {
                 color: Theme.text-faint;
             }
 
-            // ListView thay vì ScrollView: chỉ dựng các dòng đang
-            // hiển thị, nên nhật ký 300 mục vẫn không tốn thêm bộ nhớ.
-            ListView {
+            // Nhật ký có trần 40 mục (xem `rebuild_activities`) nên dựng hết
+            // cả danh sách cũng không tốn gì đáng kể.
+            ScrollList {
                 vertical-stretch: 1;
                 for item in Metrics.activities: Rectangle {
                     height: 25px;

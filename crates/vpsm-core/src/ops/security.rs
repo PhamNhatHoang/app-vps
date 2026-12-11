@@ -54,7 +54,7 @@ impl AutoBlockReport {
         }
         if self.spared > 0 {
             return format!(
-                "bỏ qua {} IP vì từng đăng nhập thành công hoặc đang là đường vào của bạn",
+                "bỏ qua {} IP vì từng đăng nhập được hoặc là đường vào của bạn",
                 self.spared
             );
         }
