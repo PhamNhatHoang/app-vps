@@ -69,11 +69,31 @@ impl LocalTime {
         self.total_minutes() - earlier.total_minutes()
     }
 
-    /// Mốc phút tuyệt đối, dùng để trừ hai thời điểm.
+    /// Thời điểm sau `minutes` phút nữa. Số âm là lùi về quá khứ.
+    ///
+    /// Cộng thẳng vào trường `minute` sẽ sai ngay khi qua nửa đêm hoặc cuối
+    /// tháng, nên quy về mốc phút tuyệt đối rồi dựng lại ngày tháng.
+    pub fn plus_minutes(&self, minutes: i64) -> LocalTime {
+        let total = self.total_minutes() + minutes;
+        let days = total.div_euclid(24 * 60);
+        let rest = total.rem_euclid(24 * 60);
+        let (year, month, day) = civil_from_days(days);
+        LocalTime {
+            year: year as u16,
+            month: month as u16,
+            day: day as u16,
+            hour: (rest / 60) as u16,
+            minute: (rest % 60) as u16,
+            second: self.second,
+        }
+    }
+
+    /// Mốc phút tuyệt đối, dùng để trừ hai thời điểm — và để đóng dấu thời gian
+    /// lên những thứ phải tự hết hạn, như nút bấm trong tin nhắn Telegram.
     ///
     /// Không thể chỉ trừ từng trường: 00:05 ngày hôm sau trừ 23:55 hôm trước
     /// phải ra 10 phút, không phải âm.
-    fn total_minutes(&self) -> i64 {
+    pub fn total_minutes(&self) -> i64 {
         days_from_civil(self.year as i64, self.month as i64, self.day as i64) * 24 * 60
             + self.hour as i64 * 60
             + self.minute as i64
@@ -92,6 +112,21 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let doy = (153 * mp + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe - 719468
+}
+
+/// Ngày dương lịch từ số ngày tính từ 1970-01-01 — phép ngược của
+/// [`days_from_civil`], cũng theo thuật toán của Howard Hinnant.
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 /// Đọc mốc thời gian UTC dạng `2026-12-11T02:48:26.1234567Z` của Event Log và
@@ -150,6 +185,23 @@ mod tests {
             hour,
             minute,
             second: 0,
+        }
+    }
+
+    #[test]
+    fn cong_phut_qua_moi_ranh_gioi() {
+        assert_eq!(t(2026, 12, 11, 23, 55).plus_minutes(15), t(2026, 12, 12, 0, 10));
+        assert_eq!(t(2026, 12, 31, 23, 50).plus_minutes(20), t(2027, 1, 1, 0, 10));
+        assert_eq!(t(2028, 2, 28, 23, 50).plus_minutes(20), t(2028, 2, 29, 0, 10));
+        assert_eq!(t(2027, 2, 28, 23, 50).plus_minutes(20), t(2027, 3, 1, 0, 10));
+        assert_eq!(t(2026, 12, 11, 0, 5).plus_minutes(-10), t(2026, 12, 10, 23, 55));
+    }
+
+    #[test]
+    fn cong_roi_tru_thi_ve_cho_cu() {
+        let moc = t(2026, 12, 11, 13, 7);
+        for phut in [1, 15, 60, 1440, 100_000] {
+            assert_eq!(moc.plus_minutes(phut).minutes_since(&moc), phut);
         }
     }
 

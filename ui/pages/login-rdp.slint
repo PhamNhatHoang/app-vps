@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Shell, Login, AccountRow } from "../globals.slint";
+import { Shell, Login, Gate, AccountRow } from "../globals.slint";
 import { Card } from "../components/card.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
@@ -271,13 +271,13 @@ export component LoginRdpPage inherits VerticalLayout {
                         placeholder: "Cổng mới (1024 – 65535)";
                         text <=> Login.port-input;
                         input-type: number;
-                        enabled: Shell.busy-action == "";
+                        enabled: Shell.busy-action == "" && !Gate.enabled;
                         accepted(v) => { Login.set-port(v); }
                     }
                     Button {
                         label: "Đổi cổng";
                         kind: "primary";
-                        enabled: Shell.busy-action == "" && Login.port-input != "";
+                        enabled: Shell.busy-action == "" && Login.port-input != "" && !Gate.enabled;
                         clicked => { Login.set-port(Login.port-input); }
                     }
                 }
@@ -288,7 +288,8 @@ export component LoginRdpPage inherits VerticalLayout {
                 horizontal-stretch: 0;
                 Button {
                     label: "Mở lại tường lửa";
-                    enabled: Shell.busy-action == "";
+                    // Cổng gác là chủ của quy tắc này khi đang bật.
+                    enabled: Shell.busy-action == "" && !Gate.enabled;
                     clicked => { Login.reopen-firewall(); }
                 }
             }

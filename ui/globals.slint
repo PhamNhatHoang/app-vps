@@ -47,6 +47,12 @@ export struct BlockedIpRow {
     reason: string,
 }
 
+export struct LeaseRow {
+    ip: string,
+    left: string,
+    by: string,
+}
+
 export struct LoginRow {
     at: string,
     ip: string,
@@ -168,6 +174,41 @@ export global Security {
     callback unblock-ip(string);
     callback unblock-all();
     callback auto-block();
+    callback refresh();
+}
+
+// Cổng gác RDP duyệt qua Telegram.
+//
+// Mọi thứ ở đây đều do dịch vụ nền thực thi; giao diện chỉ ghi ý muốn ra tệp
+// rồi hiển thị lại trạng thái dịch vụ báo về. Xem `vpsm_core::gate`.
+export global Gate {
+    // --- Dịch vụ nền ---
+    in property <bool> service-installed: false;
+    in property <bool> service-running: false;
+    in property <string> service-summary;
+
+    // --- Bot Telegram ---
+    in property <bool> token-saved: false;
+    in property <string> bot-name;
+    in-out property <string> token-input;
+    in property <int> chat-count: 0;
+    // Mã ghép đang chờ, rỗng nghĩa là không có.
+    in property <string> pair-code;
+
+    // --- Cổng gác ---
+    in property <bool> enabled: false;
+    in property <string> state-summary;
+    in property <string> warning;
+    in property <[LeaseRow]> leases: [];
+    in property <int> lease-minutes: 15;
+
+    callback install-service();
+    callback uninstall-service();
+    callback save-token(string);
+    callback make-pair-code();
+    callback toggle-gate(bool);
+    callback open-current-ip();
+    callback close-all();
     callback refresh();
 }
 

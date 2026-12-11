@@ -1,16 +1,17 @@
 import { Theme } from "theme.slint";
-import { Shell, Metrics, Tuning, Login, Security, Tools, InfoRow, ActivityItem, TuneRow, AccountRow, BlockedIpRow, LoginRow, ToolRow } from "globals.slint";
+import { Shell, Metrics, Tuning, Login, Security, Gate, Tools, InfoRow, ActivityItem, TuneRow, AccountRow, BlockedIpRow, LeaseRow, LoginRow, ToolRow } from "globals.slint";
 import { NavItem } from "components/nav-item.slint";
 import { Icon } from "components/icon.slint";
 import { ConfirmDialog } from "components/confirm-dialog.slint";
 import { OverviewPage } from "pages/overview.slint";
 import { OptimizePage } from "pages/optimize.slint";
 import { LoginRdpPage } from "pages/login-rdp.slint";
+import { GatePage } from "pages/gate.slint";
 import { SecurityPage } from "pages/security.slint";
 import { ToolsPage } from "pages/tools.slint";
 
 // Các struct phải được xuất lại từ tệp gốc thì Rust mới sinh ra kiểu tương ứng.
-export { Shell, Metrics, Tuning, Login, Security, Tools, InfoRow, ActivityItem, TuneRow, AccountRow, BlockedIpRow, LoginRow, ToolRow }
+export { Shell, Metrics, Tuning, Login, Security, Gate, Tools, InfoRow, ActivityItem, TuneRow, AccountRow, BlockedIpRow, LeaseRow, LoginRow, ToolRow }
 
 struct NavEntry {
     label: string,
@@ -50,6 +51,7 @@ export component AppWindow inherits Window {
         { label: "Tối ưu",         icon: "zap" },
         { label: "Đăng nhập & RDP", icon: "key" },
         { label: "Bảo mật",        icon: "shield" },
+        { label: "Cổng gác",       icon: "key" },
         { label: "Tiện ích",       icon: "download" },
         { label: "NRO Teamobi",    icon: "layers" },
         { label: "NRO Băng",       icon: "box" },
@@ -240,13 +242,14 @@ export component AppWindow inherits Window {
                 if root.active-page == 1: OptimizePage { vertical-stretch: 1; }
                 if root.active-page == 2: LoginRdpPage { vertical-stretch: 1; }
                 if root.active-page == 3: SecurityPage { vertical-stretch: 1; }
-                if root.active-page == 4: ToolsPage {
+                if root.active-page == 4: GatePage { vertical-stretch: 1; }
+                if root.active-page == 5: ToolsPage {
                     vertical-stretch: 1;
                     rows: Tools.utilities;
                     title: "Phần mềm thường dùng";
                     subtitle: "Tải thẳng từ trang chủ nhà phát hành. Tải xong bấm Cài đặt.";
                 }
-                if root.active-page == 5: ToolsPage {
+                if root.active-page == 6: ToolsPage {
                     vertical-stretch: 1;
                     rows: Tools.teamobi;
                     show-location: false;
@@ -254,7 +257,7 @@ export component AppWindow inherits Window {
                     subtitle: "Giải nén thẳng ra Desktop. Cần máy có 7-Zip hoặc WinRAR.";
                     empty-text: "Danh mục chưa có mục nào cho máy chủ này.";
                 }
-                if root.active-page == 6: ToolsPage {
+                if root.active-page == 7: ToolsPage {
                     vertical-stretch: 1;
                     rows: Tools.bang;
                     show-location: false;

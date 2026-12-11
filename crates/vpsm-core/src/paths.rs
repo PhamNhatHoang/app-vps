@@ -105,6 +105,35 @@ pub fn rdp_scope_file() -> PathBuf {
     state_dir().join("rdp-allowed-ips.json")
 }
 
+/// Giấy phép mở cổng RDP có hạn, do cổng gác cấp.
+///
+/// Tách khỏi [`rdp_scope_file`] vì whitelist là ý muốn lâu dài của người dùng,
+/// còn đây là thứ dịch vụ nền tự sinh và tự dọn.
+pub fn rdp_leases_file() -> PathBuf {
+    state_dir().join("rdp-leases.json")
+}
+
+/// Trạng thái dịch vụ nền ghi ra cho giao diện đọc.
+pub fn gate_status_file() -> PathBuf {
+    state_dir().join("gate-status.json")
+}
+
+/// Những thay đổi chương trình đã làm với quy tắc tường lửa của Windows.
+///
+/// Tách khỏi [`settings_file`] vì đây là trạng thái của máy, không phải lựa
+/// chọn của một người dùng: phần nền chạy dưới SYSTEM phải đọc được nó, mà
+/// SYSTEM không có `%AppData%` của ai cả.
+pub fn firewall_state_file() -> PathBuf {
+    state_dir().join("firewall-state.json")
+}
+
+/// Cấu hình cho phần chạy nền.
+///
+/// Cũng theo máy chứ không theo người dùng, vì lý do như trên.
+pub fn machine_settings_file() -> PathBuf {
+    state_dir().join("agent.json")
+}
+
 pub fn log_file() -> PathBuf {
     state_dir().join("vpsmanager.log")
 }

@@ -36,7 +36,7 @@ const CHUNK: usize = 64 * 1024;
 /// rustls không chọn hộ: không đăng ký thì lần bắt tay TLS đầu tiên sẽ panic.
 /// Gọi từ mọi điểm vào của lớp tải, vì không có hàm khởi tạo chung nào mà
 /// `vpsm-core` bắt buộc người dùng thư viện phải gọi.
-fn install_crypto_provider() {
+pub(crate) fn install_crypto_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         // rustls đánh dấu `ring` là lỗi thời vì chưa có thuật toán kháng

@@ -8,8 +8,10 @@
 pub mod audit;
 pub mod blocklist;
 pub mod catalog;
+pub mod dpapi;
 pub mod error;
 pub mod fsx;
+pub mod gate;
 pub mod log;
 pub mod metrics;
 pub mod ops;
@@ -20,6 +22,7 @@ pub mod registry;
 pub mod server;
 pub mod session;
 pub mod settings;
+pub mod telegram;
 pub mod time;
 pub mod winstr;
 

@@ -66,6 +66,9 @@ pub fn validate_port(input: &str) -> Result<u16> {
 /// hoặc máy dừng đúng lúc đó, người dùng mất luôn đường vào máy của mình.
 pub fn set_port(port: u16) -> Result<String> {
     privilege::require_admin()?;
+    // Đổi cổng sẽ dựng lại quy tắc từ whitelist tĩnh, làm mất sạch giấy phép
+    // cổng gác đang cấp — kể cả giấy phép cho chính người đang ngồi gõ.
+    crate::gate::refuse_if_enabled("Cổng RDP")?;
 
     let current = status().port;
     if current == port {
@@ -85,6 +88,7 @@ pub fn set_port(port: u16) -> Result<String> {
 /// Dùng khi người dùng nghi ngờ tường lửa đang chặn đường vào của chính mình.
 pub fn reopen_firewall() -> Result<String> {
     privilege::require_admin()?;
+    crate::gate::refuse_if_enabled("Quy tắc tường lửa cho RDP")?;
     let port = status().port;
     firewall::allow_rdp_port(port, &crate::ops::ipscope::current())?;
     Ok(format!("mở lại quy tắc tường lửa cho cổng {port}"))

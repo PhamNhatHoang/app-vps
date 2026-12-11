@@ -20,6 +20,7 @@ pub enum Refresh {
     Tuning,
     Login,
     Security,
+    Gate,
     /// Một mục trong danh sách tải.
     Tool(String),
 }

@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Shell, Security, BlockedIpRow, LoginRow } from "../globals.slint";
+import { Shell, Security, Gate, BlockedIpRow, LoginRow } from "../globals.slint";
 import { Card } from "../components/card.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
@@ -53,13 +53,13 @@ export component SecurityPage inherits VerticalLayout {
                     horizontal-stretch: 1;
                     placeholder: "IP được phép, cách nhau bằng dấu phẩy";
                     text <=> Security.scope-input;
-                    enabled: Shell.busy-action == "";
+                    enabled: Shell.busy-action == "" && !Gate.enabled;
                     accepted(v) => { Security.set-scope(v); }
                 }
                 Button {
                     label: "Áp dụng";
                     kind: "primary";
-                    enabled: Shell.busy-action == "" && Security.scope-input != "";
+                    enabled: Shell.busy-action == "" && Security.scope-input != "" && !Gate.enabled;
                     clicked => { Security.set-scope(Security.scope-input); }
                 }
             }
@@ -67,7 +67,9 @@ export component SecurityPage inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 8px;
                 Text {
-                    text: "Thiếu IP của bạn trong danh sách là mất đường vào máy.";
+                    text: Gate.enabled
+                        ? "Danh sách này đang do Cổng gác quản lý."
+                        : "Thiếu IP của bạn trong danh sách là mất đường vào máy.";
                     font-size: 10px;
                     color: #B45309;
                     vertical-alignment: center;
@@ -78,7 +80,7 @@ export component SecurityPage inherits VerticalLayout {
                 }
                 Button {
                     label: "Mở cho mọi IP";
-                    enabled: Shell.busy-action == "";
+                    enabled: Shell.busy-action == "" && !Gate.enabled;
                     clicked => { Security.clear-scope(); }
                 }
             }

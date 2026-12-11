@@ -8,9 +8,14 @@
 //!
 //! Mọi quy tắc do chương trình tạo đều mang tiền tố `VPSManager_` để gỡ bỏ
 //! được sạch sẽ và không bao giờ chạm vào quy tắc của người khác.
+//!
+//! Ngoại lệ duy nhất là nhóm quy tắc Remote Desktop dựng sẵn của Windows —
+//! xem [`disable_builtin_rdp`] để biết vì sao không đụng tới nó thì whitelist
+//! IP không bảo vệ được gì.
 
 use crate::error::{CoreError, Result};
-use crate::proc;
+use crate::{fsx, log, paths, proc};
+use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "VPSManager_";
 
@@ -54,6 +59,150 @@ pub fn allow_rdp_port(port: u16, allowed: &[String]) -> Result<()> {
             "protocol=TCP",
             &format!("localport={port}"),
             &format!("remoteip={scope}"),
+        ],
+    )
+    .map(|_| ())
+}
+
+/// Xoá quy tắc cho phép RDP của chương trình — tức là ĐÓNG cổng.
+///
+/// Phải xoá hẳn chứ không gọi [`allow_rdp_port`] với danh sách rỗng: ở hàm
+/// đó danh sách rỗng nghĩa là `remoteip=any`, mở toang chứ không đóng.
+/// Windows chặn mọi kết nối vào không khớp quy tắc nào, nên không có quy
+/// tắc là đóng.
+pub fn close_rdp_port() -> Result<()> {
+    delete_rule(&rdp_rule_name())
+}
+
+/// Nhóm quy tắc Remote Desktop dựng sẵn của Windows, viết dưới dạng định
+/// danh tài nguyên.
+///
+/// Chuỗi này nằm nguyên trong quy tắc và giống nhau trên mọi ngôn ngữ
+/// Windows, khác với tên hiển thị ("Remote Desktop", "Máy tính Từ xa"…) vốn
+/// đổi theo bản cài. Tra tên hiển thị là đúng cái bẫy ngôn ngữ mà cả chương
+/// trình này đang tránh.
+const BUILTIN_RDP_GROUP: &str = "@FirewallAPI.dll,-28752";
+
+/// Tên hiển thị tiếng Anh của cùng nhóm đó, dùng làm phương án hai.
+///
+/// Phần lớn VPS chạy Windows Server bản tiếng Anh. Nếu `netsh` của một bản
+/// Windows nào đó không khớp được định danh tài nguyên ở trên, tên này vẫn
+/// cứu được đa số máy — và khi cả hai đều trượt thì người dùng được báo rõ
+/// chứ không để lại một lỗ hổng im lặng.
+const BUILTIN_RDP_GROUP_EN: &str = "Remote Desktop";
+
+/// Dấu vết những gì chương trình đã đổi trên tường lửa của Windows.
+///
+/// Tồn tại để **chỉ hoàn lại đúng thứ mình đã tắt**: máy có sẵn nhóm Remote
+/// Desktop đang tắt từ trước thì chương trình không được tự ý bật lên.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct FirewallState {
+    /// Chính chương trình đã tắt nhóm Remote Desktop dựng sẵn.
+    builtin_rdp_disabled: bool,
+}
+
+impl FirewallState {
+    fn load() -> Self {
+        let Ok(raw) = std::fs::read_to_string(paths::firewall_state_file()) else {
+            return Self::default();
+        };
+        serde_json::from_str(&raw).unwrap_or_default()
+    }
+
+    /// Ghi lại dấu vết. Thất bại chỉ ghi nhật ký: việc chính trên tường lửa
+    /// đã xong, chặn nó lại vì không lưu được một cờ thì thiệt hơn.
+    fn save(&self) {
+        let path = paths::firewall_state_file();
+        let result = paths::ensure_dirs()
+            .and_then(|_| serde_json::to_string_pretty(self).map_err(Into::into))
+            .and_then(|json| fsx::write_atomic(&path, &json));
+        if let Err(e) = result {
+            log::error(&format!(
+                "Không ghi được dấu vết tường lửa vào {}: {e}",
+                path.display()
+            ));
+        }
+    }
+}
+
+/// Tắt nhóm quy tắc Remote Desktop dựng sẵn của Windows.
+///
+/// **Không có bước này thì whitelist IP không bảo vệ được gì.** Windows
+/// Firewall hợp nhất các quy tắc cho phép: chỉ cần một quy tắc bất kỳ cho
+/// qua là kết nối vào được. [`allow_rdp_port`] gắn whitelist vào quy tắc
+/// riêng của chương trình, nhưng khi Remote Desktop được bật thì Windows
+/// cũng bật nhóm quy tắc của nó cho cổng 3389 với phạm vi "mọi địa chỉ" —
+/// hai quy tắc cùng tồn tại thì cái rộng hơn thắng, và whitelist chỉ còn là
+/// trang trí.
+///
+/// Chỉ tắt chiều vào: quy tắc chiều ra của nhóm không liên quan tới ai gõ
+/// cửa được máy này.
+pub fn disable_builtin_rdp() -> Result<()> {
+    set_builtin_rdp(false)?;
+    FirewallState {
+        builtin_rdp_disabled: true,
+    }
+    .save();
+    Ok(())
+}
+
+/// Bật lại nhóm Remote Desktop dựng sẵn, nếu chính chương trình đã tắt nó.
+///
+/// Không làm gì khi dấu vết nói rằng chương trình chưa từng tắt: nhóm đó
+/// đang tắt vì ý người khác, không phải vì mình.
+pub fn restore_builtin_rdp() -> Result<()> {
+    if !FirewallState::load().builtin_rdp_disabled {
+        return Ok(());
+    }
+    set_builtin_rdp(true)?;
+    FirewallState {
+        builtin_rdp_disabled: false,
+    }
+    .save();
+    Ok(())
+}
+
+/// Nhóm Remote Desktop dựng sẵn có đang bị chương trình tắt không.
+pub fn builtin_rdp_disabled() -> bool {
+    FirewallState::load().builtin_rdp_disabled
+}
+
+/// Bật/tắt nhóm dựng sẵn, thử định danh tài nguyên trước rồi tên tiếng Anh.
+///
+/// `netsh` trả mã thoát khác 0 khi không có quy tắc nào khớp, nên phân biệt
+/// được "đã đổi" với "không tìm thấy" mà không phải đọc câu trả lời của nó —
+/// câu đó cũng đổi theo ngôn ngữ Windows.
+fn set_builtin_rdp(enable: bool) -> Result<()> {
+    let value = if enable { "enable=yes" } else { "enable=no" };
+
+    let first = set_group_enabled(BUILTIN_RDP_GROUP, value);
+    if first.is_ok() {
+        return Ok(());
+    }
+    if set_group_enabled(BUILTIN_RDP_GROUP_EN, value).is_ok() {
+        return Ok(());
+    }
+
+    Err(CoreError::other(format!(
+        "không tìm thấy nhóm quy tắc Remote Desktop dựng sẵn của Windows \
+         (đã thử '{BUILTIN_RDP_GROUP}' và '{BUILTIN_RDP_GROUP_EN}'): {}",
+        first.unwrap_err()
+    )))
+}
+
+fn set_group_enabled(group: &str, value: &str) -> Result<()> {
+    proc::run_system32(
+        "netsh.exe",
+        &[
+            "advfirewall",
+            "firewall",
+            "set",
+            "rule",
+            &format!("group={group}"),
+            "dir=in",
+            "new",
+            value,
         ],
     )
     .map(|_| ())

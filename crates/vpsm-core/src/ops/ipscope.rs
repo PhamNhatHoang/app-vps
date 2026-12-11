@@ -8,6 +8,11 @@
 //!
 //! - **Phạm vi gắn vào quy tắc CHO PHÉP, không thêm quy tắc chặn.** Xem
 //!   [`crate::ops::firewall::allow_rdp_port`] để biết vì sao.
+//! - **Đặt whitelist cũng tắt nhóm Remote Desktop dựng sẵn của Windows.**
+//!   Không có bước đó thì whitelist không giới hạn được ai: Windows Firewall
+//!   hợp nhất các quy tắc cho phép, nên nhóm dựng sẵn với phạm vi "mọi địa
+//!   chỉ" vẫn cho cả Internet vào. Xem
+//!   [`crate::ops::firewall::disable_builtin_rdp`].
 //! - **Danh sách được lưu ra đĩa** và là nguồn sự thật để hiển thị. Đọc lại
 //!   phạm vi từ `netsh` sẽ phải bóc chuỗi kết quả, mà tên các trường trong
 //!   đó đổi theo ngôn ngữ Windows — bản tiền nhiệm vấp đúng chỗ này khi đọc
@@ -129,27 +134,61 @@ pub fn set(list: &[String]) -> Result<String> {
         return clear();
     }
     privilege::require_admin()?;
+    crate::gate::refuse_if_enabled("Danh sách IP được phép")?;
 
     let port = rdp::status().port;
     firewall::allow_rdp_port(port, list)?;
     save(list)?;
 
-    Ok(format!(
+    // Hẹp quy tắc của mình lại là chưa đủ: nhóm Remote Desktop dựng sẵn của
+    // Windows vẫn cho mọi địa chỉ vào cổng 3389, và Windows Firewall hợp
+    // nhất các quy tắc cho phép. Phải tắt nhóm đó thì whitelist mới có
+    // nghĩa — xem [`firewall::disable_builtin_rdp`].
+    //
+    // Tắt SAU khi đã mở quy tắc whitelist, không phải trước: làm ngược lại
+    // thì giữa hai bước không còn đường nào vào máy.
+    let mut message = format!(
         "chỉ cho {} địa chỉ kết nối RDP vào cổng {port}: {}",
         list.len(),
         list.join(", ")
-    ))
+    );
+
+    // Không hủy cả thao tác khi bước này hỏng: whitelist đã áp xong và
+    // người dùng vẫn vào được. Nhưng phải nói thẳng rằng giới hạn chưa có
+    // hiệu lực thật, vì một giới hạn tưởng là có mới là thứ nguy hiểm.
+    if let Err(e) = firewall::disable_builtin_rdp() {
+        log::warn(&format!("Không tắt được nhóm Remote Desktop dựng sẵn: {e}"));
+        message.push_str(
+            ". CẢNH BÁO: chưa tắt được nhóm quy tắc Remote Desktop dựng sẵn của Windows, \
+             nên các địa chỉ ngoài danh sách có thể vẫn kết nối được",
+        );
+    }
+
+    Ok(message)
 }
 
 /// Bỏ giới hạn, mở cổng RDP cho mọi IP.
 pub fn clear() -> Result<String> {
     privilege::require_admin()?;
+    crate::gate::refuse_if_enabled("Danh sách IP được phép")?;
 
     let port = rdp::status().port;
     firewall::allow_rdp_port(port, &[])?;
     save(&[])?;
 
-    Ok(format!("mở cổng RDP {port} cho mọi IP"))
+    let mut message = format!("mở cổng RDP {port} cho mọi IP");
+
+    // Trả lại nhóm dựng sẵn đúng như lúc chưa giới hạn. Chỉ bật lại nếu
+    // chính chương trình đã tắt nó.
+    if let Err(e) = firewall::restore_builtin_rdp() {
+        log::warn(&format!("Không bật lại được nhóm Remote Desktop dựng sẵn: {e}"));
+        message.push_str(
+            ". Nhóm quy tắc Remote Desktop dựng sẵn của Windows vẫn đang tắt, \
+             hãy bật lại trong Windows Firewall nếu cần",
+        );
+    }
+
+    Ok(message)
 }
 
 fn save(list: &[String]) -> Result<()> {

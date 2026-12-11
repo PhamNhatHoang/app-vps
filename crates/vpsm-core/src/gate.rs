@@ -1,0 +1,390 @@
+//! Cổng gác RDP: cổng đóng sẵn, chỉ mở cho địa chỉ vừa được duyệt.
+//!
+//! Khác với [`crate::ops::ipscope`] ở một điểm: whitelist là danh sách tĩnh
+//! bạn tự gõ, còn ở đây là **giấy phép có hạn** do bạn duyệt qua Telegram.
+//! Hai thứ cộng lại mới thành phạm vi thật của quy tắc tường lửa.
+//!
+//! # Vì sao phải có đúng một nơi ghi tường lửa
+//!
+//! Quy tắc `VPSManager_RDP` là một quy tắc duy nhất, và mỗi lần ghi là xoá
+//! rồi tạo lại ([`crate::ops::firewall::allow_rdp_port`]). Hai tiến trình
+//! cùng ghi sẽ có lúc không còn quy tắc nào, và mỗi bên tin vào danh sách
+//! của riêng mình. Nên khi cổng gác bật, **dịch vụ nền là chủ duy nhất** của
+//! quy tắc đó; giao diện chỉ ghi ý muốn ra tệp rồi đợi.
+//!
+//! # Vì sao giấy phép và whitelist nằm ở hai tệp
+//!
+//! `rdp-allowed-ips.json` là ý muốn lâu dài của bạn, bạn sửa bằng tay.
+//! `rdp-leases.json` là giấy phép tạm, dịch vụ nền sinh ra và tự dọn. Gộp
+//! chung thì mỗi lần bấm "Áp dụng" trên giao diện là xoá sạch giấy phép đang
+//! có, và mỗi lần duyệt một IP là whitelist của bạn tự dài ra.
+//!
+//! # Đóng cổng nghĩa là KHÔNG có quy tắc cho phép nào
+//!
+//! Không phải là một quy tắc với phạm vi rỗng: trong
+//! [`crate::ops::firewall::allow_rdp_port`], danh sách rỗng lại có nghĩa
+//! `remoteip=any`, đúng ngược lại điều mình muốn. Windows chặn mọi kết nối
+//! vào không khớp quy tắc nào, nên xoá quy tắc đi là đóng.
+
+use crate::error::Result;
+use crate::ops::{firewall, ipscope, rdp};
+use crate::settings::MachineSettings;
+use crate::time::LocalTime;
+use crate::{fsx, log, paths};
+use serde::{Deserialize, Serialize};
+
+/// Số giấy phép tối đa cùng lúc.
+///
+/// Phạm vi của quy tắc tường lửa là whitelist tĩnh cộng giấy phép, mà
+/// `netsh` nhận tham số dài có hạn và [`ipscope`] đã giới hạn whitelist ở 32
+/// mục. Giữ giấy phép ở mức này thì tổng vẫn còn cách giới hạn rất xa.
+pub const MAX_LEASES: usize = 16;
+
+/// Một giấy phép mở cửa cho một địa chỉ.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lease {
+    /// IP hoặc dải CIDR được mở.
+    pub ip: String,
+    /// Mở từ lúc nào.
+    pub since: LocalTime,
+    /// Hết hạn lúc nào.
+    pub until: LocalTime,
+    /// Ai duyệt — `telegram:<id>` hoặc `giao diện`.
+    pub by: String,
+}
+
+impl Lease {
+    /// Còn bao nhiêu phút nữa thì hết hạn. Âm nghĩa là đã quá hạn.
+    pub fn minutes_left(&self, now: &LocalTime) -> i64 {
+        self.until.minutes_since(now)
+    }
+
+    /// Nhãn ngắn cho giao diện và cho tin nhắn Telegram.
+    pub fn label(&self, now: &LocalTime) -> String {
+        let left = self.minutes_left(now);
+        if left <= 0 {
+            format!("{} — đã hết hạn", self.ip)
+        } else {
+            format!("{} — còn {left} phút", self.ip)
+        }
+    }
+}
+
+/// Cổng gác có đang bật không.
+///
+/// Dùng để các đường ghi tường lửa khác tự từ chối: khi cổng gác bật thì
+/// dịch vụ nền là chủ duy nhất của quy tắc `VPSManager_RDP`, và mọi thay đổi
+/// từ nơi khác sẽ bị nó ghi đè trong vài giây — lặng lẽ, nên khó hiểu hơn
+/// hẳn một lời từ chối thẳng thắn.
+pub fn is_enabled() -> bool {
+    MachineSettings::load().gate_enabled
+}
+
+/// Lời từ chối chung cho các thao tác đụng tường lửa RDP khi cổng gác đang bật.
+pub fn refuse_if_enabled(what: &str) -> Result<()> {
+    if is_enabled() {
+        return Err(crate::CoreError::other(format!(
+            "{what} đang do cổng gác quản lý — tắt cổng gác ở tab Cổng gác trước"
+        )));
+    }
+    Ok(())
+}
+
+/// Đọc danh sách giấy phép. Tệp hỏng hoặc chưa có đều là "không có giấy
+/// phép nào" — trạng thái chặt hơn, nên an toàn khi nghi ngờ.
+pub fn leases() -> Vec<Lease> {
+    let path = paths::rdp_leases_file();
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    serde_json::from_str(&raw).unwrap_or_else(|e| {
+        log::warn(&format!(
+            "Danh sách giấy phép {} không đọc được ({e}), coi như chưa có",
+            path.display()
+        ));
+        Vec::new()
+    })
+}
+
+pub fn save_leases(list: &[Lease]) -> Result<()> {
+    paths::ensure_dirs()?;
+    let json = serde_json::to_string_pretty(list)?;
+    fsx::write_atomic(&paths::rdp_leases_file(), &json)
+}
+
+/// Tách danh sách thành phần còn hiệu lực và phần đã hết hạn.
+///
+/// Hàm thuần để kiểm thử được mà không cần đồng hồ thật.
+pub fn prune(list: Vec<Lease>, now: &LocalTime) -> (Vec<Lease>, Vec<Lease>) {
+    list.into_iter().partition(|l| l.minutes_left(now) > 0)
+}
+
+/// Phạm vi thật của quy tắc tường lửa: whitelist tĩnh cộng giấy phép.
+///
+/// Trả về danh sách rỗng nghĩa là **đóng hẳn**, không phải "mở cho mọi IP".
+/// Người gọi phải hiểu đúng chỗ này; xem ghi chú đầu tệp.
+pub fn effective_scope(static_list: &[String], leases: &[Lease]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for ip in static_list.iter().chain(leases.iter().map(|l| &l.ip)) {
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(ip)) {
+            out.push(ip.clone());
+        }
+    }
+    out
+}
+
+/// Tường lửa đang ở trạng thái nào.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Applied {
+    /// Cổng gác tắt — quy tắc do giao diện quản lý như trước.
+    Unmanaged,
+    /// Không có quy tắc cho phép nào: cổng đóng với mọi địa chỉ.
+    Closed,
+    /// Đang mở cho đúng các địa chỉ này.
+    Open(Vec<String>),
+}
+
+impl Applied {
+    pub fn summary(&self) -> String {
+        match self {
+            Applied::Unmanaged => "Cổng gác đang tắt".to_string(),
+            Applied::Closed => "Cổng RDP đang đóng với mọi địa chỉ".to_string(),
+            Applied::Open(list) => format!("Đang mở cho {}: {}", list.len(), list.join(", ")),
+        }
+    }
+}
+
+/// Cấp một giấy phép mới.
+///
+/// Kiểm tra địa chỉ trước khi ghi: một chuỗi lạ lọt xuống `netsh` sẽ tạo ra
+/// quy tắc vô nghĩa mà người dùng tưởng là đã mở.
+pub fn grant(ip: &str, minutes: u32, by: &str) -> Result<Lease> {
+    let ip = firewall::validate(ip)?;
+    let now = LocalTime::now();
+
+    let mut list: Vec<Lease> = prune(leases(), &now).0;
+    // Cấp lại cho một IP đang có giấy phép là gia hạn, không phải thêm dòng.
+    list.retain(|l| !l.ip.eq_ignore_ascii_case(&ip));
+
+    if list.len() >= MAX_LEASES {
+        return Err(crate::CoreError::other(format!(
+            "đã có {MAX_LEASES} giấy phép cùng lúc, hãy đóng bớt trước"
+        )));
+    }
+
+    let lease = Lease {
+        ip: ip.clone(),
+        since: now,
+        until: now.plus_minutes(minutes.max(1) as i64),
+        by: by.to_string(),
+    };
+    list.push(lease.clone());
+    save_leases(&list)?;
+    Ok(lease)
+}
+
+/// Thu hồi giấy phép của một địa chỉ. Trả về `true` nếu có thứ để thu.
+pub fn revoke(ip: &str) -> Result<bool> {
+    let before = leases();
+    let after: Vec<Lease> = before
+        .iter()
+        .filter(|l| !l.ip.eq_ignore_ascii_case(ip))
+        .cloned()
+        .collect();
+    let changed = after.len() != before.len();
+    if changed {
+        save_leases(&after)?;
+    }
+    Ok(changed)
+}
+
+/// Thu hồi tất cả giấy phép. Dùng cho lệnh `/close`.
+pub fn revoke_all() -> Result<usize> {
+    let count = leases().len();
+    save_leases(&[])?;
+    Ok(count)
+}
+
+/// Áp trạng thái hiện tại lên tường lửa.
+///
+/// Gọi được nhiều lần mà không hại gì: người gọi tự so với lần trước để
+/// khỏi chạy `netsh` mỗi hai giây.
+pub fn apply(cfg: &MachineSettings) -> Result<Applied> {
+    let now = LocalTime::now();
+    let (keep, expired) = prune(leases(), &now);
+    if !expired.is_empty() {
+        for l in &expired {
+            log::info(&format!("Giấy phép hết hạn: {} (do {})", l.ip, l.by));
+        }
+        save_leases(&keep)?;
+    }
+
+    if !cfg.gate_enabled {
+        return Ok(Applied::Unmanaged);
+    }
+
+    let scope = effective_scope(&ipscope::current(), &keep);
+    let port = rdp::status().port;
+
+    if scope.is_empty() {
+        firewall::close_rdp_port()?;
+        firewall::disable_builtin_rdp()?;
+        Ok(Applied::Closed)
+    } else {
+        firewall::allow_rdp_port(port, &scope)?;
+        firewall::disable_builtin_rdp()?;
+        Ok(Applied::Open(scope))
+    }
+}
+
+/// Trả tường lửa về cho giao diện quản lý: dùng khi tắt cổng gác hoặc khi
+/// dịch vụ dừng có kiểm soát.
+///
+/// **Không bao giờ để máy đứng lại với cổng đóng mà không còn ai mở được.**
+/// Dịch vụ dừng là mất đường duyệt qua Telegram, nên phải trả về đúng thứ
+/// mà giao diện hiểu: whitelist tĩnh, hoặc mở cho mọi IP nếu không có
+/// whitelist.
+pub fn release() -> Result<()> {
+    let statics = ipscope::current();
+    let port = rdp::status().port;
+    firewall::allow_rdp_port(port, &statics)?;
+    if statics.is_empty() {
+        firewall::restore_builtin_rdp()?;
+    }
+    Ok(())
+}
+
+/// Những gì giao diện cần biết về cổng gác, gom lại một chỗ.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Status {
+    /// Lần cuối dịch vụ nền cập nhật tệp này.
+    pub updated: Option<LocalTime>,
+    /// Dịch vụ nền có gọi được Telegram ở lượt gần nhất không.
+    pub telegram_ok: bool,
+    /// Lỗi gần nhất, rỗng nghĩa là không có.
+    pub last_error: String,
+    /// Tường lửa đang ở trạng thái nào.
+    pub applied: String,
+    /// Số giấy phép đang hiệu lực.
+    pub lease_count: usize,
+}
+
+impl Status {
+    pub fn load() -> Self {
+        let Ok(raw) = std::fs::read_to_string(paths::gate_status_file()) else {
+            return Self::default();
+        };
+        serde_json::from_str(&raw).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let path = paths::gate_status_file();
+        let result = paths::ensure_dirs()
+            .and_then(|_| serde_json::to_string_pretty(self).map_err(Into::into))
+            .and_then(|json| fsx::write_atomic(&path, &json));
+        if let Err(e) = result {
+            log::error(&format!("Không ghi được trạng thái cổng gác: {e}"));
+        }
+    }
+
+    /// Dịch vụ nền có còn sống không.
+    ///
+    /// Nó ghi lại tệp này mỗi vài giây; quá hai phút không thấy động tĩnh
+    /// thì hoặc nó chết, hoặc nó chưa từng chạy.
+    pub fn alive(&self, now: &LocalTime) -> bool {
+        self.updated
+            .as_ref()
+            .is_some_and(|u| now.minutes_since(u) <= 2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(hour: u16, minute: u16) -> LocalTime {
+        LocalTime {
+            year: 2026,
+            month: 12,
+            day: 11,
+            hour,
+            minute,
+            second: 0,
+        }
+    }
+
+    fn lease(ip: &str, until: LocalTime) -> Lease {
+        Lease {
+            ip: ip.to_string(),
+            since: at(10, 0),
+            until,
+            by: "telegram:1".to_string(),
+        }
+    }
+
+    #[test]
+    fn loai_giay_phep_het_han() {
+        let now = at(12, 0);
+        let list = vec![
+            lease("1.1.1.1", at(12, 15)),
+            lease("2.2.2.2", at(11, 59)),
+            lease("3.3.3.3", at(12, 0)),
+        ];
+        let (keep, gone) = prune(list, &now);
+        assert_eq!(keep.len(), 1);
+        assert_eq!(keep[0].ip, "1.1.1.1");
+        assert_eq!(gone.len(), 2, "đúng hạn cũng là hết hạn");
+    }
+
+    #[test]
+    fn pham_vi_la_whitelist_cong_giay_phep() {
+        let statics = vec!["10.0.0.1".to_string()];
+        let list = vec![lease("1.1.1.1", at(12, 15))];
+        assert_eq!(
+            effective_scope(&statics, &list),
+            vec!["10.0.0.1".to_string(), "1.1.1.1".to_string()]
+        );
+    }
+
+    #[test]
+    fn khong_lap_dia_chi_da_co_trong_whitelist() {
+        let statics = vec!["1.1.1.1".to_string()];
+        let list = vec![lease("1.1.1.1", at(12, 15))];
+        assert_eq!(effective_scope(&statics, &list).len(), 1);
+    }
+
+    #[test]
+    fn pham_vi_rong_la_dong_han_khong_phai_mo_het() {
+        // Ghi chú này tồn tại vì `firewall::allow_rdp_port` hiểu danh sách
+        // rỗng là "mọi IP". Cổng gác phải xoá quy tắc, không gọi hàm đó.
+        assert!(effective_scope(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn nhan_giay_phep_noi_ro_con_bao_lau() {
+        let now = at(12, 0);
+        assert_eq!(
+            lease("1.1.1.1", at(12, 15)).label(&now),
+            "1.1.1.1 — còn 15 phút"
+        );
+        assert_eq!(
+            lease("1.1.1.1", at(11, 0)).label(&now),
+            "1.1.1.1 — đã hết hạn"
+        );
+    }
+
+    #[test]
+    fn trang_thai_cu_coi_nhu_dich_vu_da_chet() {
+        let now = at(12, 0);
+        let mut s = Status {
+            updated: Some(at(11, 55)),
+            ..Status::default()
+        };
+        assert!(!s.alive(&now), "5 phút không cập nhật là đã chết");
+        s.updated = Some(at(11, 59));
+        assert!(s.alive(&now));
+        s.updated = None;
+        assert!(!s.alive(&now), "chưa từng chạy cũng là không sống");
+    }
+}

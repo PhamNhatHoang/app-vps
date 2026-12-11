@@ -1,0 +1,301 @@
+import { Theme } from "../theme.slint";
+import { Shell, Gate, LeaseRow } from "../globals.slint";
+import { Card } from "../components/card.slint";
+import { Button } from "../components/button.slint";
+import { TextField } from "../components/text-field.slint";
+import { Badge } from "../components/badge.slint";
+import { Toggle } from "../components/toggle.slint";
+import { ScrollList } from "../components/scroll-list.slint";
+
+// Tab "Cổng gác": đóng sẵn cổng RDP, mở từng lần qua Telegram.
+//
+// Thứ tự trên trang theo đúng thứ tự phải làm: cài dịch vụ nền → nối bot →
+// bật gác. Mỗi bước khoá bước sau cho tới khi xong, vì bật gác mà chưa nối
+// được bot là tự khoá mình ra ngoài.
+export component GatePage inherits VerticalLayout {
+    spacing: Theme.gap;
+
+    HorizontalLayout {
+        spacing: Theme.gap;
+        vertical-stretch: 0;
+
+        // --- Bước 1: dịch vụ nền ---
+        Card {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            title: "1 · Dịch vụ nền";
+            subtitle: "Canh cổng cả khi chưa ai đăng nhập.";
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Badge {
+                    label: Gate.service-running ? "Đang chạy" : (Gate.service-installed ? "Đã dừng" : "Chưa cài");
+                    tone: Gate.service-running ? "ok" : "warn";
+                }
+                Text {
+                    text: Gate.service-summary;
+                    font-size: 10px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            Text {
+                text: "Giao diện tắt là hết canh. Cổng gác cần một dịch vụ chạy dưới SYSTEM.";
+                font-size: 10px;
+                color: Theme.text-faint;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    label: "Cài dịch vụ";
+                    kind: "primary";
+                    enabled: Shell.busy-action == "" && !Gate.service-installed;
+                    clicked => { Gate.install-service(); }
+                }
+                Button {
+                    label: "Gỡ dịch vụ";
+                    kind: "danger";
+                    enabled: Shell.busy-action == "" && Gate.service-installed;
+                    clicked => { Gate.uninstall-service(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        // --- Bước 2: bot Telegram ---
+        Card {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            title: "2 · Bot Telegram";
+            subtitle: "Tạo bot ở @BotFather rồi dán token vào đây.";
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Badge {
+                    label: Gate.chat-count > 0 ? "Đã ghép" : (Gate.token-saved ? "Chưa ghép" : "Chưa có token");
+                    tone: Gate.chat-count > 0 ? "ok" : "warn";
+                }
+                Text {
+                    text: Gate.bot-name;
+                    font-size: 10px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                TextField {
+                    horizontal-stretch: 1;
+                    placeholder: Gate.token-saved ? "Token đã lưu — dán token mới để thay" : "Token bot";
+                    text <=> Gate.token-input;
+                    enabled: Shell.busy-action == "";
+                    accepted(v) => { Gate.save-token(v); }
+                }
+                Button {
+                    label: "Lưu";
+                    kind: "primary";
+                    enabled: Shell.busy-action == "" && Gate.token-input != "";
+                    clicked => { Gate.save-token(Gate.token-input); }
+                }
+            }
+
+            if Gate.pair-code != "": Rectangle {
+                border-radius: Theme.radius-sm;
+                background: Theme.primary-soft;
+                vertical-stretch: 0;
+                HorizontalLayout {
+                    padding: 8px;
+                    Text {
+                        text: "Gửi cho bot: /pair " + Gate.pair-code;
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.primary;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: Gate.chat-count > 0
+                        ? "Đã ghép với " + Gate.chat-count + " người. Ghép thêm nếu cần."
+                        : "Mã ghép sống 10 phút. Chỉ người gửi đúng mã mới duyệt được.";
+                    font-size: 10px;
+                    color: Theme.text-faint;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                }
+                Button {
+                    label: "Tạo mã ghép";
+                    enabled: Shell.busy-action == "" && Gate.token-saved;
+                    clicked => { Gate.make-pair-code(); }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+
+    // --- Bước 3: bật gác, và những gì đang mở ---
+    HorizontalLayout {
+        spacing: Theme.gap;
+        vertical-stretch: 1;
+
+        Card {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            title: "3 · Cổng gác";
+
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Text {
+                            text: "Đóng cổng RDP, duyệt từng lần";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                        Badge {
+                            label: Gate.enabled ? "Đang gác" : "Chưa bật";
+                            tone: Gate.enabled ? "ok" : "muted";
+                        }
+                    }
+                    Text {
+                        text: Gate.state-summary;
+                        font-size: 10px;
+                        color: Theme.text-faint;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    Toggle {
+                        on: Gate.enabled;
+                        enabled: Shell.busy-action == "" && Gate.service-running && Gate.chat-count > 0;
+                        toggled(v) => { Gate.toggle-gate(v); }
+                    }
+                }
+            }
+
+            if Gate.warning != "": Rectangle {
+                border-radius: Theme.radius-sm;
+                background: #FEF3C7;
+                vertical-stretch: 0;
+                HorizontalLayout {
+                    padding: 8px;
+                    Text {
+                        text: Gate.warning;
+                        font-size: 10px;
+                        font-weight: 600;
+                        color: #B45309;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            Text {
+                text: "Bật xong, IP bạn đang dùng được thêm vào danh sách luôn được phép, để mất Telegram vẫn còn đường vào.";
+                font-size: 10px;
+                color: #15803D;
+                wrap: word-wrap;
+            }
+
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        Card {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            title: "Đang mở cho";
+            subtitle: "Giấy phép hết hạn thì cổng tự đóng lại.";
+
+            if Gate.leases.length == 0: Text {
+                text: Gate.enabled ? "Không có giấy phép nào — cổng đang đóng." : "Cổng gác chưa bật.";
+                font-size: 11px;
+                color: Theme.text-faint;
+            }
+
+            ScrollList {
+                vertical-stretch: 1;
+                for row in Gate.leases: Rectangle {
+                    height: 34px;
+                    background: lease-touch.has-hover ? Theme.hover : transparent;
+                    border-radius: 5px;
+                    lease-touch := TouchArea { }
+
+                    HorizontalLayout {
+                        padding-left: 5px;
+                        padding-right: 5px;
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            preferred-width: 0px;
+                            Text {
+                                text: row.ip;
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: Theme.text;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: row.left + " · " + row.by;
+                                font-size: 9px;
+                                color: Theme.text-faint;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                vertical-stretch: 0;
+                Button {
+                    label: "Mở cho IP tôi đang dùng";
+                    enabled: Shell.busy-action == "" && Gate.enabled;
+                    clicked => { Gate.open-current-ip(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    label: "Đóng hết";
+                    kind: "danger";
+                    enabled: Shell.busy-action == "" && Gate.leases.length > 0;
+                    clicked => { Gate.close-all(); }
+                }
+            }
+        }
+    }
+}
