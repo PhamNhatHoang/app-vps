@@ -11,11 +11,15 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use std::rc::Rc;
 use vpsm_core::audit::Category;
 use vpsm_core::ops::{eventlog, ipscope, lockout, security, Outcome};
+use vpsm_core::settings::Settings;
 
 /// Số bản ghi đăng nhập hiển thị.
 const LOGIN_LIMIT: usize = 60;
-/// Ngưỡng mặc định khi quét dò mật khẩu.
-const BRUTE_FORCE_THRESHOLD: u32 = 5;
+/// Nhịp quét nhật ký khi bật chặn tự động.
+///
+/// Một phút là đủ nhanh để một đợt dò mật khẩu bị cắt sau vài chục lần thử,
+/// và đủ thưa để việc đọc Event Log không thành gánh nặng trên VPS yếu.
+const AUTO_BLOCK_TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl App {
     pub fn install_security(self: &Rc<Self>, ui: &AppWindow) {
@@ -70,6 +74,11 @@ impl App {
             app.toggle_lockout(ui, v)
         });
 
+        on!(
+            on_toggle_auto_block,
+            |app: &Rc<App>, ui: &AppWindow, v: bool| { app.toggle_auto_block(ui, v) }
+        );
+
         on0!(on_clear_scope, |app: &Rc<App>, ui: &AppWindow| app
             .clear_ip_scope(ui));
         on0!(on_unblock_all, |app: &Rc<App>, ui: &AppWindow| app
@@ -79,7 +88,48 @@ impl App {
         on0!(on_refresh, |app: &Rc<App>, ui: &AppWindow| app
             .refresh_security(ui));
 
+        let enabled = self.settings_auto_block();
+        g.set_auto_block_enabled(enabled);
+        g.set_auto_block_threshold(self.block_threshold() as i32);
+        self.apply_auto_block_timer(ui, enabled);
+
+        self.reapply_blocks(ui);
         self.refresh_security(ui);
+    }
+
+    /// Ghi lại danh sách chặn ra tường lửa khi khởi động.
+    ///
+    /// Quy tắc có thể đã bị xóa bằng tay, bị một công cụ khác dọn, hoặc chưa
+    /// bao giờ được tạo vì lần chặn trước chạy không có quyền. Danh sách
+    /// trên màn hình phải đúng với thứ đang thật sự chặn — một danh sách nói
+    /// "đã chặn 40 IP" trong khi tường lửa trống là lời nói dối nguy hiểm
+    /// hơn việc không có danh sách nào.
+    ///
+    /// Im lặng khi chưa có quyền: lúc đó không làm gì được, và một thông báo
+    /// lỗi ngay khi mở chương trình chỉ dạy người dùng bỏ qua thông báo.
+    fn reapply_blocks(&self, ui: &AppWindow) {
+        if !vpsm_core::privilege::is_elevated() {
+            return;
+        }
+        if self.blocklist.borrow().all().is_empty() {
+            return;
+        }
+        let result = {
+            let mut list = self.blocklist.borrow_mut();
+            security::reapply(&mut list)
+        };
+        if let Err(e) = result {
+            ui.global::<Security>()
+                .set_auto_block_status(format!("Không áp được danh sách chặn: {e}").into());
+        }
+    }
+
+    fn settings_auto_block(&self) -> bool {
+        self.settings.borrow().auto_block_enabled
+    }
+
+    pub fn block_threshold(&self) -> u32 {
+        self.settings.borrow().block_threshold()
     }
 
     /// Đọc lại toàn bộ trạng thái của tab.
@@ -128,6 +178,112 @@ impl App {
     }
 
     // --- Thao tác ---
+
+    /// Bật/tắt chặn tự động chạy nền.
+    fn toggle_auto_block(self: &Rc<Self>, ui: &AppWindow, enable: bool) {
+        {
+            let mut settings = self.settings.borrow_mut();
+            settings.auto_block_enabled = enable;
+            if settings.auto_block_threshold == 0 {
+                settings.auto_block_threshold = Settings::DEFAULT_BLOCK_THRESHOLD;
+            }
+        }
+        self.settings.borrow().save_reporting();
+
+        let g = ui.global::<Security>();
+        g.set_auto_block_enabled(enable);
+        g.set_auto_block_threshold(self.block_threshold() as i32);
+        g.set_auto_block_status("".into());
+
+        self.apply_auto_block_timer(ui, enable);
+
+        let message = if enable {
+            format!(
+                "Bật tự chặn IP: quét mỗi phút, chặn IP sai quá {} lần trong 30 phút",
+                self.block_threshold()
+            )
+        } else {
+            "Tắt tự chặn IP dò mật khẩu".to_string()
+        };
+        ui.global::<Shell>()
+            .set_status_text(format!("{message}.").into());
+        self.audit
+            .borrow_mut()
+            .success(vpsm_core::audit::Category::Security, message);
+        self.activities_dirty.set(true);
+
+        // Bật xong quét ngay một lượt: người dùng vừa bấm vì đang bị dò,
+        // bắt họ đợi tới phút kế tiếp là bỏ phí đúng lúc cần nhất.
+        if enable {
+            self.scan_once(ui, false);
+        }
+    }
+
+    fn apply_auto_block_timer(self: &Rc<Self>, ui: &AppWindow, enable: bool) {
+        self.auto_block.borrow().stop();
+        if !enable {
+            return;
+        }
+        let app = self.clone();
+        let ui_weak = ui.as_weak();
+        self.auto_block
+            .borrow()
+            .start(slint::TimerMode::Repeated, AUTO_BLOCK_TICK, move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    app.scan_once(&ui, true);
+                }
+            });
+    }
+
+    /// Quét một lượt và chặn những IP vượt ngưỡng.
+    ///
+    /// `quiet` là lượt do hẹn giờ gọi: nó không được chiếm thanh trạng thái
+    /// hay khóa giao diện khi không có gì xảy ra. Người dùng đang làm việc
+    /// khác, và một dòng "không phát hiện gì" hiện lên mỗi phút là tiếng ồn.
+    fn scan_once(&self, ui: &AppWindow, quiet: bool) {
+        if quiet && self.busy(ui) {
+            return;
+        }
+        let threshold = self.block_threshold();
+        let result = {
+            let mut list = self.blocklist.borrow_mut();
+            security::auto_block(&mut list, threshold)
+        };
+
+        let g = ui.global::<Security>();
+        match result {
+            Ok(report) => {
+                g.set_auto_block_status(
+                    format!("Lượt quét gần nhất: {}", report.summary(threshold)).into(),
+                );
+                if report.is_empty() {
+                    if !quiet {
+                        ui.global::<Shell>().set_status_text(
+                            format!("{}.", capitalize_first(&report.summary(threshold))).into(),
+                        );
+                    }
+                    self.refresh_security(ui);
+                    return;
+                }
+                let outcome = Outcome::ok(
+                    Category::Security,
+                    format!("Tự chặn IP: {}", report.summary(threshold)),
+                );
+                self.finish(ui, outcome, Refresh::Security);
+            }
+            Err(e) => {
+                g.set_auto_block_status(format!("Lượt quét gần nhất thất bại: {e}").into());
+                if quiet {
+                    // Lỗi lặp lại mỗi phút không đáng vào nhật ký kiểm toán;
+                    // dòng chữ trên thẻ đã nói đủ.
+                    return;
+                }
+                let outcome =
+                    Outcome::fail(Category::Security, format!("Tự chặn IP thất bại — {e}"));
+                self.finish(ui, outcome, Refresh::Security);
+            }
+        }
+    }
 
     /// Áp whitelist: chỉ các IP trong danh sách kết nối được RDP.
     fn set_ip_scope(&self, ui: &AppWindow, input: &str) {
@@ -286,15 +442,8 @@ impl App {
         // vẫn chạy tại chỗ vì nó phải sửa danh sách chặn — thứ luồng nền
         // không chạm tới được. Giao diện báo rõ là đang bận.
         self.begin(ui, "auto-block", "Đang quét nhật ký đăng nhập…");
-        let outcome = {
-            let mut list = self.blocklist.borrow_mut();
-            Outcome::from_result(
-                Category::Security,
-                "Quét & chặn tự động",
-                security::auto_block(&mut list, BRUTE_FORCE_THRESHOLD),
-            )
-        };
-        self.finish(ui, outcome, Refresh::Security);
+        self.scan_once(ui, false);
+        ui.global::<Shell>().set_busy_action("".into());
     }
 
     /// Từ chối một thao tác vì dữ liệu nhập sai, không khóa giao diện.
@@ -305,5 +454,14 @@ impl App {
     fn reject(&self, ui: &AppWindow, label: &str, reason: &str) {
         ui.global::<Shell>()
             .set_status_text(format!("{label} thất bại — {reason}.").into());
+    }
+}
+
+/// Viết hoa chữ cái đầu, an toàn với chữ nhiều byte.
+fn capitalize_first(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
     }
 }

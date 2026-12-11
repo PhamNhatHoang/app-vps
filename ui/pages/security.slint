@@ -87,8 +87,61 @@ export component SecurityPage inherits VerticalLayout {
             min-width: 0px;
             preferred-width: 0px;
             title: "Chặn khi đăng nhập sai";
-            subtitle: "Windows tự khóa tài khoản sau một số lần sai mật khẩu, nên một đợt dò mật khẩu không thể thử mãi.";
 
+            // --- Lớp 1: chặn IP tự động ---
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Text {
+                            text: "Tự chặn IP dò mật khẩu";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                        Badge {
+                            label: Security.auto-block-enabled ? "Đang chạy nền" : "Chưa bật";
+                            tone: Security.auto-block-enabled ? "ok" : "warn";
+                        }
+                    }
+                    Text {
+                        text: Security.auto-block-enabled
+                            ? Security.auto-block-status
+                            : "Cứ mỗi phút đọc nhật ký và chặn IP sai quá " + Security.auto-block-threshold + " lần trong 30 phút.";
+                        font-size: 10px;
+                        color: Theme.text-faint;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    Toggle {
+                        on: Security.auto-block-enabled;
+                        enabled: Shell.busy-action == "";
+                        toggled(v) => { Security.toggle-auto-block(v); }
+                    }
+                }
+            }
+
+            Text {
+                text: "Không bao giờ chặn địa chỉ bạn đang kết nối từ đó, cũng không chặn địa chỉ vừa đăng nhập thành công.";
+                font-size: 10px;
+                color: #15803D;
+                wrap: word-wrap;
+            }
+
+            Rectangle { height: 1px; background: Theme.border; }
+
+            // --- Lớp 2: khóa tài khoản ---
             HorizontalLayout {
                 spacing: 8px;
                 VerticalLayout {
@@ -109,13 +162,13 @@ export component SecurityPage inherits VerticalLayout {
                         }
                         Badge {
                             label: Security.lockout-enabled ? "Đang bật" : "Chưa bật";
-                            tone: Security.lockout-enabled ? "ok" : "bad";
+                            tone: Security.lockout-enabled ? "warn" : "muted";
                         }
                     }
                     Text {
                         text: Security.lockout-summary;
                         font-size: 10px;
-                        color: Security.lockout-enabled ? Theme.text-faint : #B91C1C;
+                        color: Theme.text-faint;
                         wrap: word-wrap;
                     }
                 }
@@ -130,11 +183,24 @@ export component SecurityPage inherits VerticalLayout {
                 }
             }
 
-            Text {
-                text: "Khóa áp cho cả tài khoản quản trị. Nếu chính bạn gõ sai quá số lần, phải chờ hết thời gian khóa mới vào lại được.";
-                font-size: 10px;
-                color: Theme.text-faint;
-                wrap: word-wrap;
+            // Cảnh báo này quan trọng hơn vẻ ngoài của nó. Khóa tài khoản
+            // trên một máy chủ RDP mở ra Internet là con dao hai lưỡi: kẻ dò
+            // mật khẩu không cần đoán đúng, chỉ cần gõ sai đủ số lần là tài
+            // khoản bị khóa — và người bị khóa ra ngoài là chủ máy.
+            if Security.lockout-enabled: Rectangle {
+                border-radius: Theme.radius-sm;
+                background: #FEF3C7;
+                vertical-stretch: 0;
+                HorizontalLayout {
+                    padding: 8px;
+                    Text {
+                        text: "Khóa tài khoản chặn được kẻ dò mật khẩu, nhưng cũng cho họ cách khóa bạn ra ngoài: chỉ cần gõ sai liên tục. Trên máy chủ mở RDP ra Internet, tự chặn IP ở trên an toàn hơn.";
+                        font-size: 10px;
+                        font-weight: 600;
+                        color: #B45309;
+                        wrap: word-wrap;
+                    }
+                }
             }
 
             Rectangle { vertical-stretch: 1; }
@@ -151,13 +217,14 @@ export component SecurityPage inherits VerticalLayout {
             min-width: 0px;
             preferred-width: 0px;
             title: "IP đã chặn";
+            subtitle: "Dán được cả danh sách dải, cách nhau bằng dấu phẩy hoặc xuống dòng.";
 
             HorizontalLayout {
                 spacing: 8px;
                 vertical-stretch: 0;
                 TextField {
                     horizontal-stretch: 1;
-                    placeholder: "IP hoặc dải CIDR, ví dụ 1.2.3.0/24";
+                    placeholder: "IP hoặc dải CIDR; dán được cả danh sách";
                     text <=> Security.ip-input;
                     enabled: Shell.busy-action == "";
                     accepted(v) => { Security.block-ip(v); }

@@ -143,6 +143,12 @@ export global Security {
     in property <string> scope-summary;
     in-out property <string> scope-input;
 
+    // --- Tự động chặn IP dò mật khẩu ---
+    in property <bool> auto-block-enabled: false;
+    in property <int> auto-block-threshold: 5;
+    // Câu mô tả lượt quét gần nhất.
+    in property <string> auto-block-status;
+
     // --- Khóa tài khoản khi đăng nhập sai ---
     in property <string> lockout-summary;
     in property <bool> lockout-enabled: false;
@@ -156,6 +162,7 @@ export global Security {
 
     callback set-scope(string);
     callback clear-scope();
+    callback toggle-auto-block(bool);
     callback toggle-lockout(bool);
     callback block-ip(string);
     callback unblock-ip(string);

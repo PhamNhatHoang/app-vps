@@ -19,14 +19,6 @@ pub fn rdp_rule_name() -> String {
     format!("{PREFIX}RDP")
 }
 
-/// Tên quy tắc chặn một IP.
-///
-/// Dấu `:` và `/` trong IPv6 và CIDR không hợp lệ trong tên quy tắc nên được
-/// thay bằng `_`.
-pub fn block_rule_name(ip: &str) -> String {
-    format!("{PREFIX}Block_{}", ip.replace([':', '/'], "_"))
-}
-
 /// Mở cổng TCP cho RDP, thay thế quy tắc cũ của chương trình nếu có.
 ///
 /// `allowed` rỗng nghĩa là mở cho mọi địa chỉ. Danh sách không rỗng trở
@@ -67,29 +59,89 @@ pub fn allow_rdp_port(port: u16, allowed: &[String]) -> Result<()> {
     .map(|_| ())
 }
 
-/// Chặn mọi kết nối đến từ một IP hoặc dải CIDR.
-pub fn block_ip(ip: &str) -> Result<()> {
-    let name = block_rule_name(ip);
-    let _ = delete_rule(&name);
-    proc::run_system32(
-        "netsh.exe",
-        &[
-            "advfirewall",
-            "firewall",
-            "add",
-            "rule",
-            &format!("name={name}"),
-            "dir=in",
-            "action=block",
-            &format!("remoteip={ip}"),
-        ],
-    )
-    .map(|_| ())
+/// Số địa chỉ tối đa trong một quy tắc chặn.
+///
+/// `netsh` nhận lệnh dài tối đa khoảng 8191 ký tự. Mỗi dải CIDR chiếm chừng
+/// 18 ký tự kể cả dấu phẩy, nên 150 địa chỉ một quy tắc còn cách giới hạn
+/// rất xa mà vẫn gộp được danh sách dài vào ít quy tắc.
+const CHUNK: usize = 150;
+
+/// Số quy tắc chặn tối đa chương trình tạo ra.
+///
+/// Phải cố định: khi danh sách ngắn lại, chương trình cần biết chắc có bao
+/// nhiêu quy tắc cũ để xóa. Hỏi ngược `netsh` xem đang có những quy tắc nào
+/// thì phải bóc chuỗi kết quả, mà tên các trường trong đó đổi theo ngôn ngữ
+/// Windows.
+pub const MAX_CHUNKS: usize = 8;
+
+/// Tên một quy tắc chặn theo lô.
+fn chunk_rule_name(index: usize) -> String {
+    format!("{PREFIX}Block_{index}")
 }
 
-/// Bỏ chặn một IP.
-pub fn unblock_ip(ip: &str) -> Result<()> {
-    delete_rule(&block_rule_name(ip))
+/// Tên quy tắc chặn kiểu cũ: mỗi IP một quy tắc.
+///
+/// Giữ lại chỉ để gỡ những quy tắc do các bản trước tạo ra.
+pub fn legacy_block_rule_name(ip: &str) -> String {
+    format!("{PREFIX}Block_{}", ip.replace([':', '/'], "_"))
+}
+
+/// Ghi toàn bộ danh sách chặn thành vài quy tắc tường lửa.
+///
+/// Mỗi địa chỉ một quy tắc là cách làm thẳng thắn hơn, nhưng mỗi lệnh `netsh`
+/// mất vài chục mili giây: chặn 200 dải sẽ treo giao diện hơn chục giây, và
+/// để lại 200 quy tắc khiến bảng quy tắc của Windows không còn đọc được bằng
+/// mắt. Gộp lại thì cả danh sách dài vẫn áp xong dưới một giây.
+///
+/// Hệ quả của việc gộp: **tệp danh sách trở thành nguồn sự thật**, vì từ một
+/// quy tắc gộp không suy ngược ra được từng địa chỉ. Mọi thay đổi đều là
+/// "sửa danh sách rồi ghi lại toàn bộ".
+pub fn apply_blocks(ips: &[String]) -> Result<usize> {
+    // Xóa sạch quy tắc cũ TRƯỚC khi ghi quy tắc mới. Làm ngược lại thì giữa
+    // hai bước có lúc một địa chỉ vừa bị gỡ khỏi danh sách vẫn đang bị chặn
+    // bởi quy tắc cũ — người dùng bấm "bỏ chặn" mà vẫn không vào được.
+    for i in 1..=MAX_CHUNKS {
+        let _ = delete_rule(&chunk_rule_name(i));
+    }
+
+    if ips.is_empty() {
+        return Ok(0);
+    }
+
+    let mut written = 0;
+    for (i, batch) in ips.chunks(CHUNK).enumerate() {
+        let index = i + 1;
+        if index > MAX_CHUNKS {
+            return Err(CoreError::other(format!(
+                "danh sách chặn vượt quá {} địa chỉ mà chương trình ghi được",
+                MAX_CHUNKS * CHUNK
+            )));
+        }
+        let name = chunk_rule_name(index);
+        proc::run_system32(
+            "netsh.exe",
+            &[
+                "advfirewall",
+                "firewall",
+                "add",
+                "rule",
+                &format!("name={name}"),
+                "dir=in",
+                "action=block",
+                &format!("remoteip={}", batch.join(",")),
+            ],
+        )?;
+        written += batch.len();
+    }
+    Ok(written)
+}
+
+/// Gỡ quy tắc chặn kiểu cũ của một IP.
+///
+/// Dùng một lần khi nâng cấp từ bản tạo mỗi IP một quy tắc. Không báo lỗi
+/// khi quy tắc không tồn tại: phần lớn máy sẽ không có quy tắc nào như vậy.
+pub fn delete_legacy_block_rule(ip: &str) {
+    let _ = delete_rule(&legacy_block_rule_name(ip));
 }
 
 fn delete_rule(name: &str) -> Result<()> {
@@ -203,9 +255,22 @@ mod tests {
 
     #[test]
     fn ten_quy_tac_khong_chua_ky_tu_cam() {
-        let name = block_rule_name("2001:db8::/32");
+        // Dấu `:` và `/` của IPv6 và CIDR không hợp lệ trong tên quy tắc.
+        let name = legacy_block_rule_name("2001:db8::/32");
         assert!(!name.contains(':'));
         assert!(!name.contains('/'));
         assert!(name.starts_with("VPSManager_"));
+    }
+
+    #[test]
+    fn moi_quy_tac_gop_khong_qua_gioi_han_do_dai_cua_netsh() {
+        // Dải CIDR IPv6 dài nhất còn hợp lệ, nhân với số địa chỉ một lô.
+        let longest = "2001:0db8:85a3:0000:0000:8a2e:0370:7334/128";
+        let line = vec![longest; CHUNK].join(",");
+        assert!(
+            line.len() < 7000,
+            "một lô dài {} ký tự, sát giới hạn 8191 của netsh",
+            line.len()
+        );
     }
 }

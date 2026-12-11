@@ -8,11 +8,38 @@ use crate::error::Result;
 use crate::{fsx, log, paths};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Chu kỳ tự dọn RAM, tính bằng giây. `0` nghĩa là tắt.
     pub ram_auto_clean_secs: u64,
+    /// Nền chạy quét nhật ký và chặn IP dò mật khẩu.
+    pub auto_block_enabled: bool,
+    /// Số lần đăng nhập sai trong 30 phút thì chặn.
+    pub auto_block_threshold: u32,
+}
+
+impl Settings {
+    /// Ngưỡng mặc định khi tệp cấu hình chưa có giá trị.
+    pub const DEFAULT_BLOCK_THRESHOLD: u32 = 5;
+
+    /// Ngưỡng đang dùng, đã chặn các giá trị vô nghĩa.
+    ///
+    /// Ngưỡng 0 hoặc 1 sẽ chặn cả người gõ nhầm mật khẩu một lần, nên giá
+    /// trị hỏng trong tệp không được phép biến bộ chặn thành cái bẫy.
+    pub fn block_threshold(&self) -> u32 {
+        self.auto_block_threshold.clamp(3, 100)
+    }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            ram_auto_clean_secs: 0,
+            auto_block_enabled: false,
+            auto_block_threshold: Self::DEFAULT_BLOCK_THRESHOLD,
+        }
+    }
 }
 
 impl Settings {

@@ -18,6 +18,7 @@ pub mod privilege;
 pub mod proc;
 pub mod registry;
 pub mod server;
+pub mod session;
 pub mod settings;
 pub mod time;
 pub mod winstr;

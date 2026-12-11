@@ -150,10 +150,36 @@ làm người dùng bế tắc, "mật khẩu không đạt chính sách độ p
 | Chức năng | Cách làm |
 |---|---|
 | Giới hạn IP kết nối RDP | Phạm vi `remoteip` trên chính quy tắc cho phép RDP |
+| Tự chặn IP dò mật khẩu | Nền, mỗi phút đọc sự kiện 4625 rồi chặn IP vượt ngưỡng |
+| Chặn / bỏ chặn IP | Nhận cả danh sách dải CIDR dán vào, gộp vào vài quy tắc `netsh` |
 | Tự khóa tài khoản | `NetUserModalsSet`, mặc định khóa 30 phút sau 10 lần sai |
-| Chặn / bỏ chặn IP | Quy tắc `netsh` mang tiền tố `VPSManager_` |
-| Quét & chặn tự động | Đọc sự kiện 4625, chặn IP sai quá 5 lần trong 30 phút |
 | Nhật ký đăng nhập | Sự kiện 4625 (thất bại) và 21/25 (phiên RDP) |
+
+**Tự chặn IP không bao giờ chặn mất đường vào của người quản trị.** Hai lớp
+bảo vệ: địa chỉ của phiên đang điều khiển máy — đọc từ
+`WTSQuerySessionInformation(WTSClientAddress)` — không bao giờ bị chặn, và
+địa chỉ nào từng đăng nhập THÀNH CÔNG trong cùng cửa sổ thời gian cũng được
+tha. Kẻ dò mật khẩu không đăng nhập được; ai đăng nhập được thì gõ sai mấy
+lần đầu cũng chỉ là người quên mật khẩu.
+
+**Khóa tài khoản là con dao hai lưỡi, và giao diện nói thẳng điều đó.** Trên
+một máy chủ mở RDP ra Internet, kẻ tấn công không cần đoán đúng mật khẩu: gõ
+sai đủ số lần là tài khoản bị khóa, và người bị khóa ra ngoài là chủ máy.
+Đây là cách biến chính sách bảo mật thành công cụ từ chối dịch vụ. Khi bật
+khóa tài khoản, thẻ hiện một cảnh báo nói rõ và chỉ sang tự chặn IP.
+
+**Nhiều địa chỉ gộp vào vài quy tắc tường lửa, không phải mỗi IP một quy
+tắc.** Mỗi lệnh `netsh` mất vài chục mili giây: chặn 200 dải từng cái một sẽ
+treo giao diện hơn chục giây và để lại 200 quy tắc khiến bảng quy tắc của
+Windows không đọc được bằng mắt. Gộp lại thì cả danh sách dài vẫn áp xong
+dưới một giây.
+
+Hệ quả của việc gộp: **tệp danh sách trở thành nguồn sự thật**, vì từ một
+quy tắc gộp không suy ngược ra được từng địa chỉ. Mọi thay đổi là "sửa danh
+sách rồi ghi lại toàn bộ", và chương trình ghi lại một lần nữa lúc khởi động
+— quy tắc có thể đã bị xóa bằng tay hoặc chưa bao giờ được tạo vì lần chặn
+trước chạy không có quyền. Một danh sách nói "đã chặn 40 IP" trong khi tường
+lửa trống là lời nói dối nguy hiểm hơn việc không có danh sách nào.
 
 **Giới hạn IP gắn vào quy tắc CHO PHÉP, không thêm quy tắc chặn.** Trong
 Windows Firewall quy tắc chặn luôn thắng quy tắc cho phép, nên "chặn mọi IP

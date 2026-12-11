@@ -51,7 +51,7 @@ pub struct App {
     sampler: RefCell<CpuSampler>,
     pub audit: RefCell<AuditLog>,
     server: RefCell<ServerInfo>,
-    settings: RefCell<Settings>,
+    pub settings: RefCell<Settings>,
     pub blocklist: RefCell<BlockList>,
     pub catalog: Catalog,
 
@@ -74,6 +74,8 @@ pub struct App {
     pending: RefCell<Option<Pending>>,
     /// Hẹn giờ tự dọn RAM. Giữ lại để dừng được khi đổi chu kỳ.
     auto_ram: RefCell<slint::Timer>,
+    /// Hẹn giờ quét nhật ký và chặn IP dò mật khẩu.
+    pub auto_block: RefCell<slint::Timer>,
 }
 
 /// Việc đang chờ hộp xác nhận.
@@ -120,6 +122,7 @@ impl App {
             weak: RefCell::new(None),
             pending: RefCell::new(None),
             auto_ram: RefCell::new(slint::Timer::default()),
+            auto_block: RefCell::new(slint::Timer::default()),
         }
     }
 
