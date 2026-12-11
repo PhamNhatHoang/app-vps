@@ -19,7 +19,6 @@ pub enum Refresh {
     None,
     Login,
     Security,
-    Gate,
     /// Một mục trong danh sách tải.
     Tool(String),
 }

@@ -80,10 +80,7 @@ impl Settings {
 ///
 /// Phải tách khỏi [`Settings`] vì dịch vụ nền chạy dưới tài khoản SYSTEM:
 /// SYSTEM không có `%AppData%` của bạn, nên mọi thứ nó cần đọc đều phải nằm
-/// trong `%ProgramData%`. Tệp này cũng là chỗ duy nhất duyệt đăng nhập Telegram lấy
-/// cấu hình, nên nội dung của nó quyết định ai vào được máy — ACL mặc định
-/// của `%ProgramData%` chỉ cho Administrator ghi, và token bot thì còn được
-/// mã hoá thêm một lớp.
+/// trong `%ProgramData%`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MachineSettings {
@@ -91,27 +88,6 @@ pub struct MachineSettings {
     pub auto_block_enabled: bool,
     /// Số lần đăng nhập sai trong 30 phút thì chặn.
     pub auto_block_threshold: u32,
-
-    /// Duyệt đăng nhập: khoá cổng RDP, chỉ mở cho IP được duyệt qua Telegram.
-    pub gate_enabled: bool,
-    /// Một lần cho phép kéo dài bao nhiêu phút.
-    pub lease_minutes: u32,
-    /// Mất liên lạc với Telegram quá bao nhiêu phút thì lùi về whitelist tĩnh.
-    pub offline_grace_minutes: u32,
-    /// Địa chỉ máy chủ trung chuyển. Rỗng nghĩa là dùng mặc định
-    /// [`crate::relay::DEFAULT_URL`].
-    ///
-    /// Không có ô nào trong giao diện sửa giá trị này: với người dùng cuối
-    /// thì chỉ có đúng một bot và đúng một máy chủ. Sửa ở đây là việc của
-    /// người vận hành, và họ sửa thẳng trong `agent.json`.
-    pub relay_url: String,
-    /// Mã nhận máy người dùng vừa dán vào giao diện, và lúc họ bấm Liên
-    /// kết. Dịch vụ nền so mốc này với mốc nó đã xử lý để biết có yêu cầu
-    /// mới — nhờ vậy nó không phải ghi ngược vào tệp của giao diện.
-    pub claim_code: String,
-    pub claim_request: Option<crate::time::LocalTime>,
-    /// Giao diện bấm "Huỷ liên kết" lúc nào.
-    pub unlink_request: Option<crate::time::LocalTime>,
 
     /// Có bật ghi nhật ký gói bị chặn của tường lửa để biết ai vừa xin đăng nhập.
     pub knock_log_enabled: bool,
@@ -122,48 +98,20 @@ impl Default for MachineSettings {
         Self {
             auto_block_enabled: false,
             auto_block_threshold: Settings::DEFAULT_BLOCK_THRESHOLD,
-            gate_enabled: false,
-            lease_minutes: Self::DEFAULT_LEASE_MINUTES,
-            offline_grace_minutes: Self::DEFAULT_OFFLINE_GRACE,
-            relay_url: String::new(),
-            claim_code: String::new(),
-            claim_request: None,
-            unlink_request: None,
             knock_log_enabled: false,
         }
     }
 }
 
 impl MachineSettings {
-    pub const DEFAULT_LEASE_MINUTES: u32 = 15;
-    pub const DEFAULT_OFFLINE_GRACE: u32 = 10;
 
     /// Ngưỡng chặn đang dùng, đã chặn các giá trị vô nghĩa.
     pub fn block_threshold(&self) -> u32 {
         self.auto_block_threshold.clamp(3, 100)
     }
 
-    /// Hạn một quyền truy cập, đã chặn các giá trị vô nghĩa.
-    ///
-    /// Quyền truy cập vĩnh viễn thì duyệt đăng nhập chẳng gác gì; quyền truy cập 0 phút thì
-    /// hết hạn trước khi kịp kết nối.
-    pub fn lease_minutes(&self) -> u32 {
-        self.lease_minutes.clamp(1, 24 * 60)
-    }
 
-    pub fn offline_grace_minutes(&self) -> u32 {
-        self.offline_grace_minutes.clamp(1, 24 * 60)
-    }
 
-    /// Địa chỉ máy chủ trung chuyển đang dùng.
-    pub fn relay_url(&self) -> String {
-        let v = self.relay_url.trim();
-        if v.is_empty() {
-            crate::relay::DEFAULT_URL.to_string()
-        } else {
-            v.to_string()
-        }
-    }
 
     /// Dựng cấu hình máy từ tệp cấu hình người dùng của bản cũ.
     ///
@@ -228,25 +176,21 @@ mod tests {
         let new = MachineSettings::from_user(&old);
         assert!(new.auto_block_enabled);
         assert_eq!(new.auto_block_threshold, 9);
-        assert!(!new.gate_enabled, "duyệt đăng nhập không được tự bật khi nâng cấp");
     }
 
     #[test]
     fn chan_cac_gia_tri_vo_nghia() {
         let s = MachineSettings {
             auto_block_threshold: 0,
-            lease_minutes: 0,
-            offline_grace_minutes: 0,
             ..MachineSettings::default()
         };
-        assert_eq!(s.block_threshold(), 3);
-        assert_eq!(s.lease_minutes(), 1);
-        assert_eq!(s.offline_grace_minutes(), 1);
+        assert_eq!(s.block_threshold(), 3, "0 lần sai thì chặn cả người gõ nhầm");
 
         let s = MachineSettings {
-            lease_minutes: 99_999,
+            auto_block_threshold: 9_999,
             ..MachineSettings::default()
         };
-        assert_eq!(s.lease_minutes(), 24 * 60);
+        assert_eq!(s.block_threshold(), 100, "ngưỡng quá cao thì không bao giờ chặn ai");
     }
 }
+

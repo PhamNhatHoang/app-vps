@@ -14,7 +14,8 @@
 //! IP không bảo vệ được gì.
 
 use crate::error::{CoreError, Result};
-use crate::{fsx, log, paths, proc};
+use crate::{fsx, log, paths, proc, registry};
+use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "VPSManager_";
@@ -163,6 +164,36 @@ pub fn restore_builtin_rdp() -> Result<()> {
     Ok(())
 }
 
+/// Các hồ sơ tường lửa đang TẮT. Rỗng nghĩa là cả ba đều bật.
+///
+/// Vì sao phải hỏi: mọi quy tắc của chương trình này đều vô nghĩa khi tường
+/// lửa tắt. `netsh` vẫn báo thành công khi thêm quy tắc vào một tường lửa
+/// đang tắt, nên nếu không kiểm tra thì giao diện sẽ báo "đang gác" trong
+/// khi cổng RDP mở cho cả thế giới — đúng kiểu hỏng im lặng mà tính năng
+/// này sinh ra để tránh. Đã gặp thật khi chạy thử trên VPS.
+///
+/// Đọc thẳng sổ đăng ký thay vì bóc đầu ra của `netsh`: chuỗi mà `netsh` in
+/// ra đổi theo ngôn ngữ Windows, còn khoá sổ đăng ký thì không.
+pub fn disabled_profiles() -> Vec<&'static str> {
+    const BASE: &str =
+        r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy";
+    [
+        ("DomainProfile", "Miền"),
+        ("StandardProfile", "Riêng tư"),
+        ("PublicProfile", "Công cộng"),
+    ]
+    .iter()
+    .filter(|(key, _)| {
+        // Không đọc được thì coi như đang bật: đoán sai theo hướng này chỉ
+        // làm mất một lời cảnh báo, đoán sai hướng kia thì chặn người dùng
+        // bật tính năng trên một máy vốn lành lặn.
+        registry::read_u32_or(HKEY_LOCAL_MACHINE, &format!("{BASE}\\{key}"), "EnableFirewall", 1)
+            == 0
+    })
+    .map(|(_, label)| *label)
+    .collect()
+}
+
 /// Nhóm Remote Desktop dựng sẵn có đang bị chương trình tắt không.
 pub fn builtin_rdp_disabled() -> bool {
     FirewallState::load().builtin_rdp_disabled
@@ -184,13 +215,23 @@ fn set_builtin_rdp(enable: bool) -> Result<()> {
         return Ok(());
     }
 
+    // Nói nguyên văn lỗi của netsh chứ đừng đoán hộ nó. Bản trước kết luận
+    // "không tìm thấy nhóm" cho mọi kiểu hỏng, và lần đầu chạy trên máy chủ
+    // thật thì nguyên nhân lại là sai cú pháp — câu đoán ấy chỉ dẫn người
+    // đọc đi sai đường.
     Err(CoreError::other(format!(
-        "không tìm thấy nhóm quy tắc Remote Desktop dựng sẵn của Windows \
+        "không tắt được nhóm quy tắc Remote Desktop dựng sẵn của Windows \
          (đã thử '{BUILTIN_RDP_GROUP}' và '{BUILTIN_RDP_GROUP_EN}'): {}",
         first.unwrap_err()
     )))
 }
 
+/// Bật/tắt mọi quy tắc thuộc một nhóm.
+///
+/// KHÔNG kèm `dir=in`. `netsh` từ chối khi `group=` đi cùng bất kỳ điều kiện
+/// nhận dạng nào khác, với câu "Group cannot be specified with other
+/// identification conditions" — và vì nó trả mã thoát khác 0, chương trình
+/// lại tưởng là không tìm thấy nhóm. Đã gặp thật trên Windows Server 2012 R2.
 fn set_group_enabled(group: &str, value: &str) -> Result<()> {
     proc::run_system32(
         "netsh.exe",
@@ -200,7 +241,6 @@ fn set_group_enabled(group: &str, value: &str) -> Result<()> {
             "set",
             "rule",
             &format!("group={group}"),
-            "dir=in",
             "new",
             value,
         ],

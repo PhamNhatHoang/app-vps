@@ -89,7 +89,7 @@ impl LocalTime {
     }
 
     /// Mốc phút tuyệt đối, dùng để trừ hai thời điểm — và để đóng dấu thời gian
-    /// lên những thứ phải tự hết hạn, như nút bấm trong tin nhắn Telegram.
+    /// lên những thứ phải tự hết hạn.
     ///
     /// Không thể chỉ trừ từng trường: 00:05 ngày hôm sau trừ 23:55 hôm trước
     /// phải ra 10 phút, không phải âm.

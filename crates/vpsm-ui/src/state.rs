@@ -76,9 +76,6 @@ pub struct App {
     auto_ram: RefCell<slint::Timer>,
     /// Hẹn giờ quét nhật ký và chặn IP dò mật khẩu.
     pub auto_block: RefCell<slint::Timer>,
-    /// Hỏi lại trạng thái dịch vụ nền: nó là tiến trình khác, không có sự kiện
-    /// nào báo cho giao diện biết nó vừa làm gì.
-    pub gate_timer: RefCell<slint::Timer>,
 }
 
 /// Việc đang chờ hộp xác nhận.
@@ -126,7 +123,6 @@ impl App {
             pending: RefCell::new(None),
             auto_ram: RefCell::new(slint::Timer::default()),
             auto_block: RefCell::new(slint::Timer::default()),
-            gate_timer: RefCell::new(slint::Timer::default()),
         }
     }
 
@@ -263,7 +259,6 @@ impl App {
 
         self.install_login(ui);
         self.install_security(ui);
-        self.install_gate(ui);
         self.install_tools(ui);
 
         self.refresh(ui);
@@ -449,7 +444,6 @@ impl App {
             Refresh::None => {}
             Refresh::Login => self.refresh_login(ui),
             Refresh::Security => self.refresh_security(ui),
-            Refresh::Gate => self.refresh_gate(ui),
             Refresh::Tool(_) => {}
         }
     }
@@ -555,13 +549,9 @@ fn page_header(index: i32) -> (&'static str, &'static str) {
     match index {
         0 => ("Tổng quan", ""),
         1 => ("Tài khoản & RDP", "Tài khoản Windows và cổng kết nối từ xa"),
-        2 => (
-            "Đăng nhập nâng cao",
-            "Khoá cổng RDP, duyệt từng lần đăng nhập qua Telegram",
-        ),
-        3 => ("Bảo mật", "Giới hạn IP, chặn IP và chống dò mật khẩu"),
-        4 => ("ngocrongonline.com", "Tải công cụ hỗ trợ"),
-        5 => ("nrobang.xyz", "Tải công cụ hỗ trợ"),
+        2 => ("Bảo mật", "Giới hạn IP, chặn IP và chống dò mật khẩu"),
+        3 => ("ngocrongonline.com", "Tải công cụ hỗ trợ"),
+        4 => ("nrobang.xyz", "Tải công cụ hỗ trợ"),
         _ => ("Tổng quan", ""),
     }
 }

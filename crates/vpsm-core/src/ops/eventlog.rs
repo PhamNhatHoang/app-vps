@@ -239,6 +239,30 @@ pub fn successful_logins(limit: usize) -> Result<Vec<LoginEvent>> {
         .collect())
 }
 
+/// Địa chỉ nguồn của các phiên RDP gần đây, theo mã phiên, mới nhất trước.
+///
+/// Đây là địa chỉ **máy chủ thật sự nhìn thấy**, khác hẳn `WTSClientAddress`
+/// vốn do chính máy khách tự khai — sau NAT thì máy khách khai địa chỉ LAN
+/// của nó (192.168.x.x), một con số máy chủ không bao giờ thấy và cũng không
+/// dùng để mở tường lửa được.
+pub fn session_addresses(limit: usize) -> Vec<(u32, String)> {
+    let Ok(xmls) = query_channel(CHANNEL_RDP, "*[System[(EventID=21 or EventID=25)]]", limit)
+    else {
+        return Vec::new();
+    };
+    xmls.iter()
+        .filter_map(|xml| {
+            let sid = tag_value(xml, "SessionID")?.trim().parse::<u32>().ok()?;
+            let ip = clean_ip(&tag_value(xml, "Address")?);
+            if ip.is_empty() {
+                None
+            } else {
+                Some((sid, ip))
+            }
+        })
+        .collect()
+}
+
 /// Toàn bộ lịch sử đăng nhập, mới nhất trước.
 ///
 /// Thiếu quyền đọc kênh Security không làm hỏng cả danh sách: phần đăng nhập

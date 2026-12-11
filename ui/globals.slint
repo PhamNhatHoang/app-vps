@@ -33,11 +33,6 @@ export struct BlockedIpRow {
     reason: string,
 }
 
-export struct LeaseRow {
-    ip: string,
-    left: string,
-    by: string,
-}
 
 export struct LoginRow {
     at: string,
@@ -152,51 +147,7 @@ export global Security {
     callback refresh();
 }
 
-// Duyệt từng lần đăng nhập RDP qua Telegram.
-//
-// Mọi thứ ở đây đều do dịch vụ nền thực thi; giao diện chỉ ghi ý muốn ra tệp
-// rồi hiển thị lại trạng thái dịch vụ báo về. Xem `vpsm_core::gate`.
-export global Gate {
-    // --- Dịch vụ nền ---
-    in property <bool> service-installed: false;
-    in property <bool> service-running: false;
-    in property <string> service-summary;
-
-    // --- Liên kết Telegram ---
-    //
-    // Chỉ có đúng một bot cho mọi máy, và một máy chủ trung chuyển đứng sau
-    // nó. Vì sao phải có máy chủ: getUpdates của Telegram là hàng đợi MỘT
-    // người đọc, nhiều máy cùng hỏi một bot thì cướp lệnh của nhau.
-    in property <bool> linked: false;
-    in property <string> linked-name;
-    // Tên bot, có sẵn dấu @. Máy chủ nói cho máy biết.
-    in property <string> relay-bot;
-    // Mã nhận máy người dùng đang gõ, và kết quả lần gõ gần nhất.
-    in-out property <string> claim-input;
-    in property <string> claim-note;
-    // Đã bấm Liên kết, đang chờ dịch vụ nền hỏi máy chủ.
-    in property <bool> link-pending: false;
-
-    // --- Duyệt đăng nhập ---
-    in property <bool> enabled: false;
-    in property <string> state-summary;
-    in property <string> warning;
-    in property <[LeaseRow]> leases: [];
-    // Thời hạn mỗi lần duyệt: danh sách lựa chọn và mục đang chọn.
-    in property <[string]> lease-options: [];
-    in-out property <int> lease-index: 0;
-
-    callback install-service();
-    callback uninstall-service();
-    callback send-claim(string);
-    callback lease-changed(int);
-    callback unlink();
-    callback toggle-gate(bool);
-    callback open-current-ip();
-    callback close-all();
-    callback refresh();
-}
-
+// Các công cụ tải được ở hai tab Ngọc Rồng.
 export global Tools {
     // Công cụ NRO Teamobi.
     in property <[ToolRow]> teamobi: [];

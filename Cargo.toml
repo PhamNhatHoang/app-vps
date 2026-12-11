@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/vpsm-agent", "crates/vpsm-core", "crates/vpsm-relay", "crates/vpsm-tg", "crates/vpsm-ui"]
+members = ["crates/vpsm-core", "crates/vpsm-ui"]
 resolver = "2"
 
 [workspace.package]

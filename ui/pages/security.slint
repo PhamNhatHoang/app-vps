@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Shell, Security, Gate, BlockedIpRow, LoginRow } from "../globals.slint";
+import { Shell, Security, BlockedIpRow, LoginRow } from "../globals.slint";
 import { Card } from "../components/card.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
@@ -55,18 +55,18 @@ export component SecurityPage inherits VerticalLayout {
                     horizontal-stretch: 1;
                     placeholder: "IP, cách nhau dấu phẩy";
                     text <=> Security.scope-input;
-                    enabled: Shell.busy-action == "" && !Gate.enabled;
+                    enabled: Shell.busy-action == "";
                     accepted(v) => { Security.set-scope(v); }
                 }
                 Button {
                     label: "Áp dụng";
                     kind: "primary";
-                    enabled: Shell.busy-action == "" && Security.scope-input != "" && !Gate.enabled;
+                    enabled: Shell.busy-action == "" && Security.scope-input != "";
                     clicked => { Security.set-scope(Security.scope-input); }
                 }
                 Button {
                     label: "Mở mọi IP";
-                    enabled: Shell.busy-action == "" && !Gate.enabled;
+                    enabled: Shell.busy-action == "";
                     clicked => { Security.clear-scope(); }
                 }
             }

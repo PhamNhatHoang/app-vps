@@ -134,7 +134,20 @@ pub fn set(list: &[String]) -> Result<String> {
         return clear();
     }
     privilege::require_admin()?;
-    crate::gate::refuse_if_enabled("Danh sách IP được phép")?;
+
+    // Tường lửa tắt thì quy tắc này không chặn được ai, nhưng nó NẰM LẠI
+    // trên máy. Tới lúc có người bật tường lửa lên — bạn, nhà cung cấp, hay
+    // một bản cập nhật Windows — nó bỗng có hiệu lực và khoá mọi địa chỉ
+    // ngoài danh sách. Người bật lúc đó chẳng liên quan gì tới cái danh sách
+    // viết từ nhiều tháng trước. Đã xảy ra thật, nên thà không ghi.
+    let off = firewall::disabled_profiles();
+    if !off.is_empty() {
+        return Err(CoreError::other(format!(
+            "Tường lửa Windows đang tắt ({}). Đặt danh sách IP lúc này không chặn được ai, \
+             mà sẽ khoá máy khi có người bật tường lửa lên — bật tường lửa rồi thử lại.",
+            off.join(", ")
+        )));
+    }
 
     let port = rdp::status().port;
     firewall::allow_rdp_port(port, list)?;
@@ -170,7 +183,6 @@ pub fn set(list: &[String]) -> Result<String> {
 /// Bỏ giới hạn, mở cổng RDP cho mọi IP.
 pub fn clear() -> Result<String> {
     privilege::require_admin()?;
-    crate::gate::refuse_if_enabled("Danh sách IP được phép")?;
 
     let port = rdp::status().port;
     firewall::allow_rdp_port(port, &[])?;

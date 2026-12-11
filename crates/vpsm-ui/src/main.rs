@@ -3,7 +3,6 @@
 
 mod actions;
 mod format;
-mod gate;
 mod job;
 mod login;
 mod security;
