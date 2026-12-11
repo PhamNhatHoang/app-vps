@@ -1,10 +1,11 @@
 //! Cấu hình Remote Desktop.
 //!
-//! Đây là chỗ bản tiền nhiệm sai nghiêm trọng nhất: mỗi lần khởi động nó âm
-//! thầm đặt `UserAuthentication=0` (tắt NLA), `SecurityLayer=0` và
-//! `AllowEncryptionOracle=2` — tức là bật lại CVE-2018-0886 — chỉ để máy
-//! khách đời cũ kết nối được. Chương trình này làm ngược lại: hiển thị trạng
-//! thái NLA và chỉ cho BẬT, không bao giờ tắt, và không bao giờ tự ý đổi.
+//! Chương trình này **không chạm vào NLA** (`UserAuthentication`),
+//! `SecurityLayer` hay `AllowEncryptionOracle`. Bản tiền nhiệm hạ cả ba giá
+//! trị đó mỗi lần khởi động — `AllowEncryptionOracle=2` nghĩa là bật lại
+//! CVE-2018-0886 cho toàn máy — chỉ để máy khách đời cũ kết nối được.
+//! Windows Server bật NLA sẵn từ 2012 R2, nên ở đây không có nút bật (không
+//! cần) và cũng không có đường tắt (không bao giờ).
 
 use crate::error::{CoreError, Result};
 use crate::ops::firewall;
@@ -23,25 +24,12 @@ const MIN_PORT: u16 = 1024;
 #[derive(Debug, Clone)]
 pub struct RdpStatus {
     pub port: u16,
-    /// Network Level Authentication — bắt xác thực TRƯỚC khi dựng phiên.
-    pub nla_enabled: bool,
     /// Remote Desktop có đang được bật không.
     pub enabled: bool,
 }
 
-impl RdpStatus {
-    pub fn nla_label(&self) -> &'static str {
-        if self.nla_enabled {
-            "Đã bật"
-        } else {
-            "CHƯA BẬT — máy chủ nhận phiên trước khi xác thực"
-        }
-    }
-}
-
 pub fn status() -> RdpStatus {
     let port = registry::read_u32_or(HKEY_LOCAL_MACHINE, REG_RDP_TCP, "PortNumber", 3389);
-    let nla = registry::read_u32_or(HKEY_LOCAL_MACHINE, REG_RDP_TCP, "UserAuthentication", 0);
     // fDenyTSConnections = 1 nghĩa là RDP bị chặn.
     let deny = registry::read_u32_or(
         HKEY_LOCAL_MACHINE,
@@ -51,7 +39,6 @@ pub fn status() -> RdpStatus {
     );
     RdpStatus {
         port: port.try_into().unwrap_or(3389),
-        nla_enabled: nla == 1,
         enabled: deny == 0,
     }
 }
@@ -85,27 +72,12 @@ pub fn set_port(port: u16) -> Result<String> {
         return Ok(format!("cổng RDP vốn đã là {port}"));
     }
 
-    firewall::allow_rdp_port(port)?;
+    firewall::allow_rdp_port(port, &crate::ops::ipscope::current())?;
     registry::write_u32(HKEY_LOCAL_MACHINE, REG_RDP_TCP, "PortNumber", port as u32)?;
 
     Ok(format!(
         "đổi cổng RDP {current} → {port}; cổng mới có hiệu lực sau khi khởi động lại máy chủ"
     ))
-}
-
-/// Bật Network Level Authentication.
-///
-/// Không có hàm tắt. NLA buộc máy khách xác thực trước khi máy chủ cấp phát
-/// tài nguyên phiên, nên nó chặn phần lớn các đợt dò mật khẩu RDP ngay ở
-/// vòng ngoài. Nếu một máy khách đời cũ không vào được, câu trả lời đúng là
-/// cập nhật máy khách, không phải hạ bảo mật của máy chủ.
-pub fn enable_nla() -> Result<String> {
-    privilege::require_admin()?;
-    if status().nla_enabled {
-        return Ok("NLA vốn đã bật".to_string());
-    }
-    registry::write_u32(HKEY_LOCAL_MACHINE, REG_RDP_TCP, "UserAuthentication", 1)?;
-    Ok("bật Network Level Authentication".to_string())
 }
 
 /// Mở lại quy tắc tường lửa cho cổng RDP đang dùng.
@@ -114,7 +86,7 @@ pub fn enable_nla() -> Result<String> {
 pub fn reopen_firewall() -> Result<String> {
     privilege::require_admin()?;
     let port = status().port;
-    firewall::allow_rdp_port(port)?;
+    firewall::allow_rdp_port(port, &crate::ops::ipscope::current())?;
     Ok(format!("mở lại quy tắc tường lửa cho cổng {port}"))
 }
 
@@ -127,7 +99,10 @@ mod tests {
         assert!(validate_port("").is_err());
         assert!(validate_port("abc").is_err());
         assert!(validate_port("0").is_err());
-        assert!(validate_port("80").is_err(), "cổng hệ thống phải bị từ chối");
+        assert!(
+            validate_port("80").is_err(),
+            "cổng hệ thống phải bị từ chối"
+        );
         assert!(validate_port("1023").is_err());
         assert!(validate_port("70000").is_err(), "vượt quá 65535");
     }

@@ -4,7 +4,8 @@
 //! thao tác người dùng đều được ghi vào nhật ký kiểm toán.
 //!
 //! Tệp này giữ khung cửa sổ và tab Tổng quan; mỗi tab còn lại có một tệp
-//! riêng cài đặt global của nó (`tuning.rs`, `security.rs`, `tools.rs`).
+//! riêng cài đặt global của nó (`tuning.rs`, `login.rs`, `security.rs`,
+//! `tools.rs`).
 
 use crate::actions::{self, Action};
 use crate::format;
@@ -61,10 +62,33 @@ pub struct App {
     /// Giữ `Weak` để luồng nền đánh thức được luồng giao diện.
     pub weak: RefCell<Option<slint::Weak<AppWindow>>>,
 
-    /// Thao tác đang chờ người dùng xác nhận.
-    pending: RefCell<Option<&'static Action>>,
+    /// Việc đang chờ người dùng xác nhận.
+    pending: RefCell<Option<Pending>>,
     /// Hẹn giờ tự dọn RAM. Giữ lại để dừng được khi đổi chu kỳ.
     auto_ram: RefCell<slint::Timer>,
+}
+
+/// Việc đang chờ hộp xác nhận.
+enum Pending {
+    /// Một nút trong danh mục [`actions`], biết trước lúc biên dịch.
+    Action(&'static Action),
+    /// Việc dựng tại chỗ từ dữ liệu người dùng vừa nhập — đổi tên tài khoản,
+    /// đặt mật khẩu, áp whitelist IP. Những việc này không mô tả trước được
+    /// vì câu hỏi xác nhận phải nhắc lại đúng giá trị người dùng vừa gõ.
+    Job(PendingJob),
+}
+
+/// Một việc chờ xác nhận, kèm đủ thứ để chạy nó sau khi người dùng đồng ý.
+pub struct PendingJob {
+    /// Khóa giao diện dưới tên này trong lúc chạy.
+    pub id: &'static str,
+    /// Tên thao tác, dùng cho câu "Đã hủy: …".
+    pub label: String,
+    /// Câu hiện trên thanh trạng thái trong lúc chạy.
+    pub running: String,
+    pub refresh: Refresh,
+    /// Chạy trên luồng nền, nên không chạm được vào Slint.
+    pub job: Box<dyn FnOnce() -> Outcome + Send>,
 }
 
 impl App {
@@ -218,6 +242,7 @@ impl App {
         }
 
         self.install_tuning(ui);
+        self.install_login(ui);
         self.install_security(ui);
         self.install_tools(ui);
 
@@ -296,27 +321,54 @@ impl App {
 
         match &action.confirm {
             Some(confirm) => {
-                *self.pending.borrow_mut() = Some(action);
-                ui.set_confirm_title(confirm.title.into());
-                ui.set_confirm_message(confirm.message.into());
-                ui.set_confirm_label(confirm.button.into());
-                ui.set_confirm_open(true);
+                *self.pending.borrow_mut() = Some(Pending::Action(action));
+                self.open_confirm(ui, confirm.title, confirm.message, confirm.button);
             }
             None => self.start(ui, action),
         }
     }
 
+    /// Hỏi lại trước khi chạy một việc dựng từ dữ liệu người dùng vừa nhập.
+    ///
+    /// Dùng cho những thao tác có thể cắt đường vào máy chủ của chính người
+    /// dùng — đổi tên tài khoản, đổi mật khẩu, giới hạn IP. Câu hỏi nhắc lại
+    /// đúng giá trị vừa gõ, vì sai một ký tự ở đây là mất quyền truy cập.
+    pub fn ask(&self, ui: &AppWindow, title: &str, message: &str, button: &str, job: PendingJob) {
+        if self.busy(ui) {
+            return;
+        }
+        *self.pending.borrow_mut() = Some(Pending::Job(job));
+        self.open_confirm(ui, title, message, button);
+    }
+
+    fn open_confirm(&self, ui: &AppWindow, title: &str, message: &str, button: &str) {
+        ui.set_confirm_title(title.into());
+        ui.set_confirm_message(message.into());
+        ui.set_confirm_label(button.into());
+        ui.set_confirm_open(true);
+    }
+
     fn handle_confirm(&self, ui: &AppWindow, accepted: bool) {
         ui.set_confirm_open(false);
-        let Some(action) = self.pending.borrow_mut().take() else {
+        let Some(pending) = self.pending.borrow_mut().take() else {
             return;
         };
-        if accepted {
-            self.start(ui, action);
-        } else {
-            ui.global::<Shell>()
-                .set_status_text(format!("Đã hủy: {}.", action.label).into());
+
+        match (pending, accepted) {
+            (Pending::Action(action), true) => self.start(ui, action),
+            (Pending::Action(action), false) => self.cancelled(ui, action.label),
+            (Pending::Job(job), true) => {
+                self.begin(ui, job.id, &job.running);
+                let run = job.job;
+                self.spawn(job.refresh, run);
+            }
+            (Pending::Job(job), false) => self.cancelled(ui, &job.label),
         }
+    }
+
+    fn cancelled(&self, ui: &AppWindow, label: &str) {
+        ui.global::<Shell>()
+            .set_status_text(format!("Đã hủy: {label}.").into());
     }
 
     fn start(&self, ui: &AppWindow, action: &'static Action) {
@@ -376,6 +428,7 @@ impl App {
         match refresh {
             Refresh::None => {}
             Refresh::Tuning => self.refresh_tuning(ui),
+            Refresh::Login => self.refresh_login(ui),
             Refresh::Security => self.refresh_security(ui),
             Refresh::Tool(_) => {}
         }
@@ -481,10 +534,11 @@ fn page_header(index: i32) -> (&'static str, &'static str) {
     match index {
         0 => ("Tổng quan", ""),
         1 => ("Tối ưu", "Tinh chỉnh Windows cho VPS cấu hình thấp"),
-        2 => ("Bảo mật & RDP", "Cổng kết nối, tài khoản và chống dò mật khẩu"),
-        3 => ("Tiện ích", "Cài đặt nhanh các phần mềm thường dùng"),
-        4 => ("NRO Teamobi", "Tải công cụ hỗ trợ"),
-        5 => ("NRO Băng", "Tải công cụ hỗ trợ"),
+        2 => ("Đăng nhập & RDP", "Tài khoản Windows và cổng kết nối từ xa"),
+        3 => ("Bảo mật", "Giới hạn IP, chặn IP và chống dò mật khẩu"),
+        4 => ("Tiện ích", "Cài đặt nhanh các phần mềm thường dùng"),
+        5 => ("NRO Teamobi", "Tải công cụ hỗ trợ"),
+        6 => ("NRO Băng", "Tải công cụ hỗ trợ"),
         _ => ("Tổng quan", ""),
     }
 }

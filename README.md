@@ -11,7 +11,7 @@ vấn đề không sửa được bằng cách vá:
 | Vấn đề ở bản cũ | Cách bản này xử lý |
 |---|---|
 | Token Telegram nhúng cứng trong mã nguồn công khai | Không có secret nào trong binary |
-| Tự tắt NLA và bật lại CVE-2018-0886 mỗi lần khởi động | Không thay đổi cấu hình bảo mật ngầm |
+| Tự tắt NLA và bật lại CVE-2018-0886 mỗi lần khởi động | Không chạm tới NLA, không thay đổi cấu hình bảo mật ngầm |
 | Ghi mật khẩu dạng thô ra Desktop | Không bao giờ ghi mật khẩu ra tệp |
 | Tắt xác thực TLS toàn tiến trình, tải installer qua HTTP | HTTPS bắt buộc, xác thực chứng chỉ luôn bật |
 | Giải nén không chặn zip-slip, chạy bằng quyền admin | Kiểm tra đường dẫn từng entry trước khi ghi |
@@ -77,7 +77,8 @@ release mới nhúng `requireAdministrator`.
 |---|---|
 | Tổng quan | CPU/RAM/đĩa theo thời gian thực, thông tin máy chủ, sáu thao tác nhanh, nhật ký hoạt động |
 | Tối ưu | Năm mục tinh chỉnh Windows cho máy cấu hình thấp |
-| Bảo mật & RDP | Cổng RDP, NLA, tự khóa tài khoản, danh sách IP chặn, nhật ký đăng nhập |
+| Đăng nhập & RDP | Tài khoản Windows (đổi tên, đổi mật khẩu) và cổng kết nối RDP |
+| Bảo mật | Giới hạn IP kết nối RDP, chặn IP, tự khóa khi đăng nhập sai, nhật ký đăng nhập |
 | Tiện ích | Tải phần mềm thường dùng từ trang chủ nhà phát hành |
 | NRO Teamobi / NRO Băng | Tải công cụ hỗ trợ |
 
@@ -122,22 +123,59 @@ Windows Update, Defender và Firewall cố ý không có mặt ở đây. Bản 
 tắt chúng cho "nhẹ máy" và biến VPS thành mục tiêu dễ — đó là cái giá không ai
 nói với người dùng.
 
-### Tab Bảo mật & RDP
+### Tab Đăng nhập & RDP
 
 | Chức năng | Cách làm |
 |---|---|
+| Danh sách tài khoản | `NetUserEnum` mức 1, bỏ các tài khoản dịch vụ của Windows |
+| Đổi tên đăng nhập | `NetUserSetInfo` mức 0 — giữ nguyên SID, hồ sơ, tệp và quyền |
+| Đặt mật khẩu | `NetUserSetInfo` mức 1003 |
 | Đổi cổng RDP | Ghi registry + quy tắc tường lửa, **mở tường lửa trước** |
-| Bật NLA | `UserAuthentication=1`. Không có đường tắt NLA |
+
+Cả ba thao tác đều hỏi lại trước khi làm, và câu hỏi nhắc lại đúng giá trị vừa
+gõ. Khi tài khoản được chọn chính là tài khoản đang đăng nhập, hộp xác nhận
+nói thêm hậu quả của việc đó.
+
+**Mật khẩu không bao giờ rời khỏi đường đi của nó**: ô nhập → tham số Win32.
+Nó không vào nhật ký kiểm toán, không vào câu trạng thái, không vào tệp nào,
+và bản sao trong bộ nhớ bị xóa ngay sau lệnh gọi. Hai ô nhập được xóa ngay khi
+người dùng bấm, kể cả khi thao tác thất bại hoặc bị hủy. Bản tiền nhiệm ghi
+mật khẩu dạng thô ra Desktop.
+
+Mã lỗi của `netapi32` được dịch sang câu nói rõ phải làm gì: "mã lỗi 2245" chỉ
+làm người dùng bế tắc, "mật khẩu không đạt chính sách độ phức tạp" thì không.
+
+### Tab Bảo mật
+
+| Chức năng | Cách làm |
+|---|---|
+| Giới hạn IP kết nối RDP | Phạm vi `remoteip` trên chính quy tắc cho phép RDP |
 | Tự khóa tài khoản | `NetUserModalsSet`, mặc định khóa 30 phút sau 10 lần sai |
 | Chặn / bỏ chặn IP | Quy tắc `netsh` mang tiền tố `VPSManager_` |
 | Quét & chặn tự động | Đọc sự kiện 4625, chặn IP sai quá 5 lần trong 30 phút |
 | Nhật ký đăng nhập | Sự kiện 4625 (thất bại) và 21/25 (phiên RDP) |
 
-**Bản cũ tắt NLA mỗi lần khởi động** — đặt `UserAuthentication=0`,
-`SecurityLayer=0` và `AllowEncryptionOracle=2`, tức bật lại CVE-2018-0886 — để
-máy khách đời cũ kết nối được. Bản này chỉ cho BẬT NLA. Nếu một máy khách
-không vào được, câu trả lời đúng là cập nhật máy khách, không phải hạ bảo mật
-của máy chủ.
+**Giới hạn IP gắn vào quy tắc CHO PHÉP, không thêm quy tắc chặn.** Trong
+Windows Firewall quy tắc chặn luôn thắng quy tắc cho phép, nên "chặn mọi IP
+trừ danh sách" không diễn đạt được — và một cách diễn đạt sai ở đây sẽ chặn
+luôn người đang quản trị.
+
+Đây là thao tác dễ tự khóa mình ra ngoài nhất trong cả chương trình, nên nút
+**"Mở cho mọi IP"** không hỏi lại: đó là đường quay về, người dùng bấm nó lúc
+đang lo mất đường vào máy, không phải lúc để thêm một hộp thoại. Nó cũng không
+cần đọc được tệp danh sách, nên tệp hỏng vẫn quay về được.
+
+Danh sách lưu ở `rdp-allowed-ips.json` trong thư mục dữ liệu và là nguồn sự
+thật để hiển thị. Đọc ngược từ `netsh` sẽ phải bóc chuỗi kết quả, mà tên các
+trường trong đó đổi theo ngôn ngữ Windows — bản tiền nhiệm vấp đúng chỗ này
+khi đọc `net accounts` bằng biểu thức chính quy.
+
+**NLA không có mặt ở đây, và đó là chủ ý.** Windows Server bật NLA sẵn từ
+2012 R2 nên không cần nút bật; còn đường tắt thì không bao giờ có. Bản tiền
+nhiệm đặt `UserAuthentication=0`, `SecurityLayer=0` và
+`AllowEncryptionOracle=2` — tức bật lại CVE-2018-0886 cho cả máy — mỗi lần
+khởi động, chỉ để máy khách đời cũ kết nối được. Bản này không ghi vào ba giá
+trị đó.
 
 Đọc sự kiện 4625 cần quyền Administrator. Thiếu quyền thì phần đăng nhập thành
 công vẫn hiện, kèm một lời nhắc đúng nguyên nhân — không im lặng trả về danh
@@ -162,7 +200,7 @@ công cụ, chương trình nói thẳng thay vì để lại một tệp ngư�
 
 ## Trạng thái
 
-Cả sáu tab đã có nội dung và chức năng thật.
+Cả bảy tab đã có nội dung và chức năng thật.
 
 Tab **NRO Băng** hiện trống: danh mục dựng sẵn mới có các công cụ Teamobi lấy
 từ `tools.json` của bản tiền nhiệm. Thêm mục có `"section": "Bang"` vào

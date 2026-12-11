@@ -28,10 +28,27 @@ pub fn block_rule_name(ip: &str) -> String {
 }
 
 /// Mở cổng TCP cho RDP, thay thế quy tắc cũ của chương trình nếu có.
-pub fn allow_rdp_port(port: u16) -> Result<()> {
+///
+/// `allowed` rỗng nghĩa là mở cho mọi địa chỉ. Danh sách không rỗng trở
+/// thành phạm vi `remoteip` của quy tắc — tức là whitelist: chỉ những địa
+/// chỉ trong danh sách gõ được cửa RDP, mọi máy quét khác bị chặn ở tường
+/// lửa trước khi chạm tới dịch vụ.
+///
+/// Phạm vi gắn vào **đúng quy tắc cho phép** chứ không thêm một quy tắc chặn
+/// riêng: trong Windows Firewall quy tắc chặn luôn thắng quy tắc cho phép,
+/// nên một quy tắc "chặn mọi IP trừ danh sách" không diễn đạt được, và nếu
+/// diễn đạt sai thì nó chặn luôn cả người đang quản trị.
+pub fn allow_rdp_port(port: u16, allowed: &[String]) -> Result<()> {
     let name = rdp_rule_name();
     // Xóa trước để không tích tụ nhiều quy tắc trùng tên qua mỗi lần đổi cổng.
     let _ = delete_rule(&name);
+
+    let scope = if allowed.is_empty() {
+        "any".to_string()
+    } else {
+        allowed.join(",")
+    };
+
     proc::run_system32(
         "netsh.exe",
         &[
@@ -44,6 +61,7 @@ pub fn allow_rdp_port(port: u16) -> Result<()> {
             "action=allow",
             "protocol=TCP",
             &format!("localport={port}"),
+            &format!("remoteip={scope}"),
         ],
     )
     .map(|_| ())
@@ -168,7 +186,10 @@ mod tests {
         assert!(!valid_ip_or_cidr("1.2.3"));
         assert!(!valid_ip_or_cidr("999.1.1.1"));
         assert!(!valid_ip_or_cidr("1.2.3.0/33"), "prefix IPv4 tối đa là 32");
-        assert!(!valid_ip_or_cidr("2001:db8::/129"), "prefix IPv6 tối đa là 128");
+        assert!(
+            !valid_ip_or_cidr("2001:db8::/129"),
+            "prefix IPv6 tối đa là 128"
+        );
     }
 
     #[test]

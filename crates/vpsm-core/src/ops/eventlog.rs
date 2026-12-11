@@ -25,8 +25,7 @@ use windows::Win32::System::EventLog::{
 };
 
 const CHANNEL_SECURITY: &str = "Security";
-const CHANNEL_RDP: &str =
-    "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational";
+const CHANNEL_RDP: &str = "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational";
 
 /// Số bản ghi lấy mỗi lượt gọi `EvtNext`.
 const BATCH: usize = 32;
@@ -75,7 +74,7 @@ fn query_channel(channel: &str, xpath: &str, limit: usize) -> Result<Vec<String>
             PCWSTR(q.as_ptr()),
             // Đọc ngược từ mới nhất: bản ghi cần luôn nằm ở đầu, không phải
             // duyệt hết lịch sử.
-            (EvtQueryChannelPath.0 | EvtQueryReverseDirection.0) as u32,
+            EvtQueryChannelPath.0 | EvtQueryReverseDirection.0,
         )
     }
     .map_err(|e| {
@@ -122,7 +121,7 @@ fn render(event: EVT_HANDLE) -> Option<String> {
         EvtRender(
             None,
             event,
-            EvtRenderEventXml.0 as u32,
+            EvtRenderEventXml.0,
             0,
             None,
             &mut used,
@@ -138,7 +137,7 @@ fn render(event: EVT_HANDLE) -> Option<String> {
         EvtRender(
             None,
             event,
-            EvtRenderEventXml.0 as u32,
+            EvtRenderEventXml.0,
             used,
             Some(buf.as_mut_ptr() as *mut core::ffi::c_void),
             &mut used,
@@ -214,11 +213,7 @@ fn clean_ip(raw: &str) -> String {
 
 /// Các lần đăng nhập THẤT BẠI gần nhất (sự kiện 4625).
 pub fn failed_logins(limit: usize) -> Result<Vec<LoginEvent>> {
-    let xmls = query_channel(
-        CHANNEL_SECURITY,
-        "*[System[EventID=4625]]",
-        limit,
-    )?;
+    let xmls = query_channel(CHANNEL_SECURITY, "*[System[EventID=4625]]", limit)?;
     Ok(xmls
         .iter()
         .map(|xml| LoginEvent {
@@ -232,11 +227,7 @@ pub fn failed_logins(limit: usize) -> Result<Vec<LoginEvent>> {
 
 /// Các phiên RDP đã vào được gần nhất (sự kiện 21 và 25).
 pub fn successful_logins(limit: usize) -> Result<Vec<LoginEvent>> {
-    let xmls = query_channel(
-        CHANNEL_RDP,
-        "*[System[(EventID=21 or EventID=25)]]",
-        limit,
-    )?;
+    let xmls = query_channel(CHANNEL_RDP, "*[System[(EventID=21 or EventID=25)]]", limit)?;
     Ok(xmls
         .iter()
         .map(|xml| LoginEvent {
@@ -259,9 +250,7 @@ pub fn recent_logins(limit: usize) -> (Vec<LoginEvent>, Option<String>) {
     match failed_logins(limit) {
         Ok(mut v) => all.append(&mut v),
         Err(CoreError::NeedAdmin) => {
-            warning = Some(
-                "Cần quyền Administrator để đọc các lần đăng nhập thất bại.".to_string(),
-            )
+            warning = Some("Cần quyền Administrator để đọc các lần đăng nhập thất bại.".to_string())
         }
         Err(e) => warning = Some(e.to_string()),
     }
@@ -270,7 +259,7 @@ pub fn recent_logins(limit: usize) -> (Vec<LoginEvent>, Option<String>) {
         all.append(&mut v);
     }
 
-    all.sort_by(|a, b| b.at.cmp(&a.at));
+    all.sort_by_key(|e| std::cmp::Reverse(e.at));
     all.truncate(limit);
     (all, warning)
 }
@@ -279,7 +268,11 @@ pub fn recent_logins(limit: usize) -> (Vec<LoginEvent>, Option<String>) {
 ///
 /// Bỏ qua sự kiện không có IP: đăng nhập sai tại console không phải dò mật
 /// khẩu từ xa, và "chặn" một IP rỗng sẽ tạo quy tắc tường lửa vô nghĩa.
-pub fn brute_force_suspects(threshold: u32, minutes: i64, limit: usize) -> Result<Vec<(String, u32)>> {
+pub fn brute_force_suspects(
+    threshold: u32,
+    minutes: i64,
+    limit: usize,
+) -> Result<Vec<(String, u32)>> {
     let events = failed_logins(limit)?;
     let now = LocalTime::now();
 
@@ -295,7 +288,7 @@ pub fn brute_force_suspects(threshold: u32, minutes: i64, limit: usize) -> Resul
     }
 
     counts.retain(|(_, n)| *n >= threshold);
-    counts.sort_by(|a, b| b.1.cmp(&a.1));
+    counts.sort_by_key(|c| std::cmp::Reverse(c.1));
     Ok(counts)
 }
 
@@ -319,7 +312,10 @@ mod tests {
             data_value(SECURITY_XML, "TargetUserName").unwrap(),
             "Administrator"
         );
-        assert_eq!(data_value(SECURITY_XML, "IpAddress").unwrap(), "103.21.44.7");
+        assert_eq!(
+            data_value(SECURITY_XML, "IpAddress").unwrap(),
+            "103.21.44.7"
+        );
         assert_eq!(data_value(SECURITY_XML, "KhongCo"), None);
     }
 
@@ -329,7 +325,11 @@ mod tests {
         assert_eq!(tag_value(RDP_XML, "User").unwrap(), "LAPTOP\\ASUS");
         assert_eq!(tag_value(RDP_XML, "Address").unwrap(), "14.241.12.34");
         assert_eq!(tag_value(RDP_XML, "EventID").unwrap(), "21");
-        assert_eq!(tag_value(RDP_XML, "Addr"), None, "tên thẻ phải khớp trọn vẹn");
+        assert_eq!(
+            tag_value(RDP_XML, "Addr"),
+            None,
+            "tên thẻ phải khớp trọn vẹn"
+        );
     }
 
     #[test]

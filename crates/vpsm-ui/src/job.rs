@@ -18,6 +18,7 @@ pub enum Refresh {
     /// Không cần đọc lại gì.
     None,
     Tuning,
+    Login,
     Security,
     /// Một mục trong danh sách tải.
     Tool(String),

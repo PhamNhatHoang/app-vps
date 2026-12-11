@@ -1,12 +1,16 @@
-//! Tab "Bảo mật & RDP": nối global `Security` với các module bảo mật của lõi.
+//! Tab "Bảo mật": nối global `Security` với các module bảo mật của lõi.
+//!
+//! Cổng RDP và tài khoản nằm ở `login.rs`; ở đây chỉ còn ba lớp phòng thủ:
+//! ai được gõ cửa (whitelist IP), ai bị cấm hẳn (chặn IP), và sai mật khẩu
+//! thì sao (khóa tài khoản).
 
 use crate::job::Refresh;
-use crate::state::App;
+use crate::state::{App, PendingJob};
 use crate::{AppWindow, BlockedIpRow, LoginRow, Security};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::rc::Rc;
 use vpsm_core::audit::Category;
-use vpsm_core::ops::{eventlog, lockout, rdp, security, Outcome};
+use vpsm_core::ops::{eventlog, ipscope, lockout, security, Outcome};
 
 /// Số bản ghi đăng nhập hiển thị.
 const LOGIN_LIMIT: usize = 60;
@@ -42,25 +46,38 @@ impl App {
             }};
         }
 
-        on!(on_set_port, |app: &Rc<App>, ui: &AppWindow, v: slint::SharedString| {
-            app.set_rdp_port(ui, v.as_str())
-        });
-        on!(on_block_ip, |app: &Rc<App>, ui: &AppWindow, v: slint::SharedString| {
-            app.block_ip(ui, v.as_str())
-        });
-        on!(on_unblock_ip, |app: &Rc<App>, ui: &AppWindow, v: slint::SharedString| {
-            app.unblock_ip(ui, v.as_str())
-        });
-        on!(on_toggle_lockout, |app: &Rc<App>, ui: &AppWindow, v: bool| {
+        on!(
+            on_set_scope,
+            |app: &Rc<App>, ui: &AppWindow, v: slint::SharedString| {
+                app.set_ip_scope(ui, v.as_str())
+            }
+        );
+        on!(
+            on_block_ip,
+            |app: &Rc<App>, ui: &AppWindow, v: slint::SharedString| {
+                app.block_ip(ui, v.as_str())
+            }
+        );
+        on!(
+            on_unblock_ip,
+            |app: &Rc<App>, ui: &AppWindow, v: slint::SharedString| {
+                app.unblock_ip(ui, v.as_str())
+            }
+        );
+        on!(on_toggle_lockout, |app: &Rc<App>,
+                                ui: &AppWindow,
+                                v: bool| {
             app.toggle_lockout(ui, v)
         });
 
-        on0!(on_enable_nla, |app: &Rc<App>, ui: &AppWindow| app.enable_nla(ui));
-        on0!(on_reopen_firewall, |app: &Rc<App>, ui: &AppWindow| app
-            .reopen_firewall(ui));
-        on0!(on_unblock_all, |app: &Rc<App>, ui: &AppWindow| app.unblock_all(ui));
-        on0!(on_auto_block, |app: &Rc<App>, ui: &AppWindow| app.auto_block(ui));
-        on0!(on_refresh, |app: &Rc<App>, ui: &AppWindow| app.refresh_security(ui));
+        on0!(on_clear_scope, |app: &Rc<App>, ui: &AppWindow| app
+            .clear_ip_scope(ui));
+        on0!(on_unblock_all, |app: &Rc<App>, ui: &AppWindow| app
+            .unblock_all(ui));
+        on0!(on_auto_block, |app: &Rc<App>, ui: &AppWindow| app
+            .auto_block(ui));
+        on0!(on_refresh, |app: &Rc<App>, ui: &AppWindow| app
+            .refresh_security(ui));
 
         self.refresh_security(ui);
     }
@@ -69,10 +86,8 @@ impl App {
     pub fn refresh_security(&self, ui: &AppWindow) {
         let g = ui.global::<Security>();
 
-        let status = rdp::status();
-        g.set_rdp_port(status.port as i32);
-        g.set_nla_enabled(status.nla_enabled);
-        g.set_rdp_enabled(status.enabled);
+        g.set_scope_active(ipscope::is_active());
+        g.set_scope_summary(ipscope::summary().into());
 
         match lockout::get() {
             Ok(l) => {
@@ -114,56 +129,75 @@ impl App {
 
     // --- Thao tác ---
 
-    fn set_rdp_port(&self, ui: &AppWindow, input: &str) {
+    /// Áp whitelist: chỉ các IP trong danh sách kết nối được RDP.
+    fn set_ip_scope(&self, ui: &AppWindow, input: &str) {
         if self.busy(ui) {
             return;
         }
-        // Kiểm tra cổng NGAY trên luồng giao diện: lỗi nhập liệu phải hiện ra
-        // lập tức, không đáng để khóa màn hình rồi đợi một vòng luồng nền.
-        let port = match rdp::validate_port(input) {
-            Ok(p) => p,
-            Err(e) => return self.reject(ui, "Đổi cổng RDP", &e.to_string()),
+        // Kiểm tra danh sách NGAY trên luồng giao diện: một địa chỉ gõ sai
+        // phải được báo trước hộp xác nhận, không để người dùng đồng ý một
+        // việc sẽ thất bại — hoặc tệ hơn, thành công với danh sách thiếu.
+        let list = match ipscope::parse(input) {
+            Ok(l) => l,
+            Err(e) => return self.reject(ui, "Giới hạn IP kết nối RDP", &e.to_string()),
         };
 
-        self.begin(ui, "set-rdp-port", "Đang đổi cổng RDP…");
-        let weak = ui.as_weak();
-        self.spawn(Refresh::Security, move || {
-            let outcome =
-                Outcome::from_result(Category::Security, "Đổi cổng RDP", rdp::set_port(port));
-            if outcome.ok {
-                // Xóa ô nhập khi đã đổi xong, để con số còn lại trên màn hình
-                // không bị hiểu nhầm là cổng đang dùng.
-                let w = weak.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = w.upgrade() {
-                        ui.global::<Security>().set_port_input("".into());
+        let shown = list.join(", ");
+        let ui_weak = ui.as_weak();
+        let applied = list.clone();
+        self.ask(
+            ui,
+            "Giới hạn IP kết nối RDP",
+            &format!(
+                "Chỉ cho {} địa chỉ sau kết nối RDP?\n\n{shown}\n\n\
+                 Mọi địa chỉ khác sẽ bị tường lửa chặn. Nếu địa chỉ bạn đang \
+                 kết nối từ đó không nằm trong danh sách, bạn sẽ mất đường vào \
+                 máy chủ và chỉ vào lại được qua console của nhà cung cấp VPS.",
+                list.len()
+            ),
+            "Áp dụng giới hạn",
+            PendingJob {
+                id: "set-ip-scope",
+                label: "Giới hạn IP kết nối RDP".to_string(),
+                running: "Đang áp giới hạn IP cho cổng RDP…".to_string(),
+                refresh: Refresh::Security,
+                job: Box::new(move || {
+                    let result = ipscope::set(&applied);
+                    let ok = result.is_ok();
+                    let outcome =
+                        Outcome::from_result(Category::Security, "Giới hạn IP kết nối RDP", result);
+                    if ok {
+                        // Danh sách đang áp dụng đã hiện ở dòng trạng thái
+                        // của thẻ; để lại trong ô nhập chỉ gây nhầm là chưa
+                        // áp dụng.
+                        let w = ui_weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = w.upgrade() {
+                                ui.global::<Security>().set_scope_input("".into());
+                            }
+                        });
                     }
-                });
-            }
-            outcome
-        });
+                    outcome
+                }),
+            },
+        );
     }
 
-    fn enable_nla(&self, ui: &AppWindow) {
+    /// Bỏ giới hạn, mở cổng RDP cho mọi IP.
+    ///
+    /// Không hỏi lại: đây là đường QUAY VỀ trạng thái mở, nên nó phải chạy
+    /// được nhanh và không vướng gì. Người dùng bấm nó khi đang lo mất đường
+    /// vào máy, không phải lúc để thêm một hộp thoại.
+    fn clear_ip_scope(&self, ui: &AppWindow) {
         if self.busy(ui) {
             return;
         }
-        self.begin(ui, "enable-nla", "Đang bật Network Level Authentication…");
-        self.spawn(Refresh::Security, || {
-            Outcome::from_result(Category::Security, "Bật NLA", rdp::enable_nla())
-        });
-    }
-
-    fn reopen_firewall(&self, ui: &AppWindow) {
-        if self.busy(ui) {
-            return;
-        }
-        self.begin(ui, "reopen-firewall", "Đang mở lại quy tắc tường lửa…");
+        self.begin(ui, "clear-ip-scope", "Đang mở cổng RDP cho mọi IP…");
         self.spawn(Refresh::Security, || {
             Outcome::from_result(
-                Category::Network,
-                "Mở lại tường lửa RDP",
-                rdp::reopen_firewall(),
+                Category::Security,
+                "Mở cổng RDP cho mọi IP",
+                ipscope::clear(),
             )
         });
     }

@@ -80,9 +80,11 @@ pub fn roots() -> Vec<PathBuf> {
         }
         // So sánh sau khi chuẩn hóa: %TEMP% và %TMP% thường trỏ cùng một nơi.
         let key = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        if !path.is_dir() || out.iter().any(|p| {
-            std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()) == key
-        }) {
+        if !path.is_dir()
+            || out
+                .iter()
+                .any(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()) == key)
+        {
             continue;
         }
         out.push(path);
@@ -180,6 +182,10 @@ fn clean_dir(dir: &Path, now: SystemTime, depth: u32, report: &mut CleanReport, 
             Err(_) => {
                 // Tệp chỉ-đọc: bỏ cờ rồi thử lại đúng một lần.
                 let mut perms = meta.permissions();
+                // Clippy cảnh báo vì trên Unix lệnh này mở quyền ghi cho
+                // mọi người. Crate này chỉ chạy trên Windows, nơi nó chỉ bỏ
+                // thuộc tính read-only của đúng tệp đang xóa.
+                #[allow(clippy::permissions_set_readonly_false)]
                 perms.set_readonly(false);
                 if std::fs::set_permissions(&path, perms).is_ok()
                     && std::fs::remove_file(&path).is_ok()
@@ -240,7 +246,7 @@ mod tests {
         fs::write(root.join("moi.tmp"), b"vua tao").unwrap();
         age(&root.join("cu.tmp"));
 
-        let report = clean_roots(&[root.clone()]).unwrap();
+        let report = clean_roots(std::slice::from_ref(&root)).unwrap();
 
         assert_eq!(report.files_deleted, 1);
         assert_eq!(report.bytes_freed, 2048);
@@ -261,7 +267,7 @@ mod tests {
         fs::write(ban.join("b.tmp"), b"xxx").unwrap();
         age(&rong.join("a.tmp"));
 
-        clean_roots(&[root.clone()]).unwrap();
+        clean_roots(std::slice::from_ref(&root)).unwrap();
 
         assert!(!rong.exists(), "thư mục con rỗng sau khi dọn phải bị xóa");
         assert!(ban.exists(), "thư mục còn tệp đang dùng phải được giữ");
@@ -277,7 +283,7 @@ mod tests {
         perms.set_readonly(true);
         fs::set_permissions(&path, perms).unwrap();
 
-        let report = clean_roots(&[root.clone()]).unwrap();
+        let report = clean_roots(std::slice::from_ref(&root)).unwrap();
 
         assert_eq!(report.files_deleted, 1);
         assert!(!path.exists());
@@ -293,7 +299,7 @@ mod tests {
         fs::write(&path, b"xxx").unwrap();
         age(&path);
 
-        let report = clean_roots(&[khac.clone()]).unwrap();
+        let report = clean_roots(std::slice::from_ref(&khac)).unwrap();
 
         assert_eq!(report.files_deleted, 0);
         assert!(path.exists(), "thư mục không tên Temp phải bị từ chối");

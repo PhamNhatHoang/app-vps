@@ -66,15 +66,46 @@ fn main() {
             "  [{}] {:<32} {}",
             if st.applied { "x" } else { " " },
             st.tune.title(),
-            if st.available { st.detail } else { format!("({})", st.detail) }
+            if st.available {
+                st.detail
+            } else {
+                format!("({})", st.detail)
+            }
         );
     }
 
     println!("\n== RDP ==");
     let rdp = ops::rdp::status();
     println!("  Cổng          : {}", rdp.port);
-    println!("  NLA           : {}", rdp.nla_label());
-    println!("  Remote Desktop: {}", if rdp.enabled { "đang bật" } else { "đang tắt" });
+    println!("  Giới hạn IP   : {}", ops::ipscope::summary());
+    println!(
+        "  Remote Desktop: {}",
+        if rdp.enabled {
+            "đang bật"
+        } else {
+            "đang tắt"
+        }
+    );
+
+    println!("\n== TÀI KHOẢN ==");
+    match ops::account::list() {
+        Ok(users) => {
+            for u in users {
+                println!(
+                    "  {:<20} {:<10} {}{}",
+                    u.name,
+                    u.role_label(),
+                    if u.disabled {
+                        "đã tắt"
+                    } else {
+                        "đang bật"
+                    },
+                    if u.current { " · đang dùng" } else { "" }
+                );
+            }
+        }
+        Err(e) => println!("  Lỗi: {e}"),
+    }
 
     println!("\n== KHÓA TÀI KHOẢN ==");
     match ops::lockout::get() {

@@ -7,15 +7,15 @@ import { Badge } from "../components/badge.slint";
 import { Toggle } from "../components/toggle.slint";
 import { ListView } from "std-widgets.slint";
 
-// Tab "Bảo mật & RDP".
+// Tab "Bảo mật": ba lớp phòng thủ cho cửa RDP.
 //
-// Khác biệt quan trọng nhất so với bản tiền nhiệm nằm ở ô NLA: bản cũ TẮT
-// NLA mỗi lần khởi động để máy khách đời cũ kết nối được. Ở đây NLA chỉ có
-// đường bật, và khi chưa bật thì nói thẳng hậu quả.
+// Thứ tự trên trang theo mức độ chặn, từ ngoài vào trong: ai được gõ cửa
+// (whitelist IP) → ai bị cấm hẳn (chặn IP) → sai mật khẩu thì sao (khóa tài
+// khoản) → chuyện gì đã xảy ra (nhật ký).
 export component SecurityPage inherits VerticalLayout {
     spacing: Theme.gap;
 
-    // --- Hàng trên: cổng RDP | lớp phòng thủ ---
+    // --- Hàng trên: giới hạn IP | khóa tài khoản ---
     HorizontalLayout {
         spacing: Theme.gap;
         vertical-stretch: 0;
@@ -24,70 +24,58 @@ export component SecurityPage inherits VerticalLayout {
             horizontal-stretch: 1;
             min-width: 0px;
             preferred-width: 0px;
-            title: "Cổng kết nối RDP";
-            subtitle: "Đổi khỏi 3389 làm các đợt quét cổng tự động bỏ qua máy chủ.";
+            title: "Giới hạn IP kết nối RDP";
+            subtitle: "Chỉ các địa chỉ trong danh sách gõ được cửa RDP; mọi máy quét khác bị tường lửa chặn trước khi chạm tới dịch vụ.";
 
             HorizontalLayout {
-                spacing: 8px;
-                VerticalLayout {
-                    alignment: center;
-                    Text {
-                        text: "Đang dùng";
-                        font-size: 10px;
-                        color: Theme.text-muted;
-                    }
+                spacing: 6px;
+                alignment: start;
+                Badge {
+                    label: Security.scope-active ? "Đang giới hạn" : "Mở cho mọi IP";
+                    tone: Security.scope-active ? "ok" : "warn";
                 }
-                VerticalLayout {
-                    alignment: center;
-                    Text {
-                        text: Security.rdp-port;
-                        font-size: 20px;
-                        font-weight: 800;
-                        color: Theme.text;
-                    }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                VerticalLayout {
-                    alignment: center;
-                    Badge {
-                        label: Security.rdp-enabled ? "Remote Desktop đang bật" : "Remote Desktop đang tắt";
-                        tone: Security.rdp-enabled ? "ok" : "muted";
-                    }
+                Text {
+                    text: Security.scope-summary;
+                    font-size: 10px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
             }
 
             HorizontalLayout {
                 spacing: 8px;
-                port-field := TextField {
+                TextField {
                     horizontal-stretch: 1;
-                    placeholder: "Cổng mới (1024 – 65535)";
-                    text <=> Security.port-input;
-                    input-type: number;
+                    placeholder: "IP được phép, cách nhau bằng dấu phẩy";
+                    text <=> Security.scope-input;
                     enabled: Shell.busy-action == "";
-                    accepted(v) => { Security.set-port(v); }
+                    accepted(v) => { Security.set-scope(v); }
                 }
                 Button {
-                    label: "Đổi cổng";
+                    label: "Áp dụng";
                     kind: "primary";
-                    enabled: Shell.busy-action == "" && Security.port-input != "";
-                    clicked => { Security.set-port(Security.port-input); }
+                    enabled: Shell.busy-action == "" && Security.scope-input != "";
+                    clicked => { Security.set-scope(Security.scope-input); }
                 }
             }
 
             HorizontalLayout {
                 spacing: 8px;
                 Text {
-                    text: "Cổng mới có hiệu lực sau khi khởi động lại máy chủ.";
+                    text: "Danh sách PHẢI chứa địa chỉ bạn đang kết nối từ đó, nếu không bạn sẽ mất đường vào máy chủ.";
                     font-size: 10px;
-                    color: Theme.text-faint;
+                    color: #B45309;
                     vertical-alignment: center;
-                    overflow: elide;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
                 }
-                Rectangle { horizontal-stretch: 1; min-width: 4px; }
                 Button {
-                    label: "Mở lại tường lửa";
+                    label: "Mở cho mọi IP";
                     enabled: Shell.busy-action == "";
-                    clicked => { Security.reopen-firewall(); }
+                    clicked => { Security.clear-scope(); }
                 }
             }
 
@@ -98,9 +86,9 @@ export component SecurityPage inherits VerticalLayout {
             horizontal-stretch: 1;
             min-width: 0px;
             preferred-width: 0px;
-            title: "Lớp phòng thủ";
+            title: "Chặn khi đăng nhập sai";
+            subtitle: "Windows tự khóa tài khoản sau một số lần sai mật khẩu, nên một đợt dò mật khẩu không thể thử mãi.";
 
-            // --- NLA ---
             HorizontalLayout {
                 spacing: 8px;
                 VerticalLayout {
@@ -113,59 +101,21 @@ export component SecurityPage inherits VerticalLayout {
                         spacing: 6px;
                         alignment: start;
                         Text {
-                            text: "Network Level Authentication";
+                            text: "Tự khóa tài khoản";
                             font-size: 12px;
                             font-weight: 700;
                             color: Theme.text;
                             vertical-alignment: center;
                         }
                         Badge {
-                            label: Security.nla-enabled ? "Đã bật" : "Chưa bật";
-                            tone: Security.nla-enabled ? "ok" : "bad";
+                            label: Security.lockout-enabled ? "Đang bật" : "Chưa bật";
+                            tone: Security.lockout-enabled ? "ok" : "bad";
                         }
-                    }
-                    Text {
-                        text: Security.nla-enabled
-                            ? "Máy khách phải xác thực trước khi máy chủ cấp phát phiên."
-                            : "Máy chủ đang dựng phiên trước khi xác thực — đây là cửa cho các đợt dò mật khẩu.";
-                        font-size: 10px;
-                        color: Security.nla-enabled ? Theme.text-faint : #B91C1C;
-                        wrap: word-wrap;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 0;
-                    Button {
-                        label: "Bật NLA";
-                        kind: "primary";
-                        enabled: !Security.nla-enabled && Shell.busy-action == "";
-                        clicked => { Security.enable-nla(); }
-                    }
-                }
-            }
-
-            Rectangle { height: 1px; background: Theme.border; }
-
-            // --- Khóa tài khoản ---
-            HorizontalLayout {
-                spacing: 8px;
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    Text {
-                        text: "Tự khóa tài khoản khi sai mật khẩu";
-                        font-size: 12px;
-                        font-weight: 700;
-                        color: Theme.text;
                     }
                     Text {
                         text: Security.lockout-summary;
                         font-size: 10px;
-                        color: Security.lockout-enabled ? #15803D : #B91C1C;
+                        color: Security.lockout-enabled ? Theme.text-faint : #B91C1C;
                         wrap: word-wrap;
                     }
                 }
@@ -178,6 +128,13 @@ export component SecurityPage inherits VerticalLayout {
                         toggled(v) => { Security.toggle-lockout(v); }
                     }
                 }
+            }
+
+            Text {
+                text: "Khóa áp cho cả tài khoản quản trị. Nếu chính bạn gõ sai quá số lần, phải chờ hết thời gian khóa mới vào lại được.";
+                font-size: 10px;
+                color: Theme.text-faint;
+                wrap: word-wrap;
             }
 
             Rectangle { vertical-stretch: 1; }

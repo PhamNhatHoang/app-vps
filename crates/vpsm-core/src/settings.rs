@@ -8,19 +8,11 @@ use crate::error::Result;
 use crate::{fsx, log, paths};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Chu kỳ tự dọn RAM, tính bằng giây. `0` nghĩa là tắt.
     pub ram_auto_clean_secs: u64,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            ram_auto_clean_secs: 0,
-        }
-    }
 }
 
 impl Settings {

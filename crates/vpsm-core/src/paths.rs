@@ -77,6 +77,11 @@ pub fn blocked_ips_file() -> PathBuf {
     state_dir().join("blocked-ips.json")
 }
 
+/// Danh sách IP được phép kết nối RDP (whitelist).
+pub fn rdp_scope_file() -> PathBuf {
+    state_dir().join("rdp-allowed-ips.json")
+}
+
 pub fn log_file() -> PathBuf {
     state_dir().join("vpsmanager.log")
 }

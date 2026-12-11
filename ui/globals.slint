@@ -30,6 +30,17 @@ export struct TuneRow {
     needs-admin: bool,
 }
 
+// Một tài khoản đăng nhập Windows ở tab Đăng nhập & RDP.
+export struct AccountRow {
+    name: string,
+    // `Quản trị` hoặc `Người dùng`.
+    role: string,
+    // `Đang bật` / `Đã tắt`.
+    state: string,
+    // Tài khoản đang chạy chương trình này.
+    current: bool,
+}
+
 export struct BlockedIpRow {
     ip: string,
     at: string,
@@ -97,26 +108,52 @@ export global Tuning {
     callback refresh();
 }
 
-export global Security {
+// Tab "Đăng nhập & RDP": tài khoản Windows và cổng kết nối.
+export global Login {
+    in property <[AccountRow]> accounts: [];
+    // Tài khoản đang được chọn để đổi tên / đổi mật khẩu.
+    in-out property <string> selected;
+
     in property <int> rdp-port: 3389;
-    in property <bool> nla-enabled: false;
     in property <bool> rdp-enabled: false;
+
+    // Các ô nhập giữ ở global để Rust xóa lại được sau khi thao tác xong.
+    // Mật khẩu là ngoại lệ đáng nói: nó nằm đây đúng một khoảnh khắc giữa
+    // lúc người dùng bấm và lúc Rust đọc ra, rồi bị xóa ngay — không ghi
+    // nhật ký, không lưu tệp. Bản tiền nhiệm ghi mật khẩu dạng thô ra Desktop.
+    in-out property <string> rename-input;
+    in-out property <string> password-input;
+    in-out property <string> password-confirm;
+    in-out property <string> port-input;
+
+    callback select(string);
+    callback rename(string, string);
+    callback set-password(string, string, string);
+    callback set-port(string);
+    callback reopen-firewall();
+    callback refresh();
+}
+
+// Tab "Bảo mật".
+export global Security {
+    // --- Giới hạn IP kết nối RDP (whitelist) ---
+    in property <bool> scope-active: false;
+    in property <string> scope-summary;
+    in-out property <string> scope-input;
+
+    // --- Khóa tài khoản khi đăng nhập sai ---
     in property <string> lockout-summary;
     in property <bool> lockout-enabled: false;
 
+    // --- Chặn IP ---
     in property <[BlockedIpRow]> blocked: [];
     in property <[LoginRow]> logins: [];
     // Lời nhắc khi không đọc được đủ nhật ký, ví dụ do thiếu quyền.
     in property <string> login-warning;
-
-    // Ô nhập cổng RDP và ô nhập IP, giữ ở đây để Rust đọc lại được sau khi
-    // thao tác xong (ví dụ xóa ô sau khi chặn thành công).
-    in-out property <string> port-input;
     in-out property <string> ip-input;
 
-    callback set-port(string);
-    callback enable-nla();
-    callback reopen-firewall();
+    callback set-scope(string);
+    callback clear-scope();
     callback toggle-lockout(bool);
     callback block-ip(string);
     callback unblock-ip(string);
