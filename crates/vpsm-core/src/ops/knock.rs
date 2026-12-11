@@ -1,6 +1,6 @@
 //! Ai vừa gõ cửa: đọc nhật ký gói bị tường lửa chặn.
 //!
-//! Cổng gác đóng cổng RDP, nên muốn mở cho máy của mình thì phải biết địa
+//! Cửa gác đóng cổng RDP, nên muốn mở cho máy của mình thì phải biết địa
 //! chỉ công cộng của nó — thứ người dùng thường không thuộc lòng. Nhật ký
 //! gói bị chặn của Windows Firewall biết: lần bấm "Kết nối" vừa trượt đã để
 //! lại đúng một dòng với IP nguồn.
@@ -50,7 +50,7 @@ pub fn log_path() -> std::path::PathBuf {
 /// Bật/tắt ghi nhật ký gói bị chặn cho mọi hồ sơ tường lửa.
 ///
 /// Đây là thay đổi ở mức toàn máy, nên chương trình chỉ bật khi người dùng
-/// bật cổng gác, và tắt lại khi tắt cổng gác.
+/// bật cửa gác, và tắt lại khi tắt cửa gác.
 pub fn set_logging(enabled: bool) -> Result<()> {
     let value = if enabled { "enable" } else { "disable" };
     proc::run_system32(
@@ -201,7 +201,7 @@ mod tests {
         );
         assert!(
             parse_line(&DONG.replace(" TCP ", " UDP "), 2026).is_none(),
-            "RDP mà cổng gác canh là TCP"
+            "RDP mà cửa gác canh là TCP"
         );
     }
 

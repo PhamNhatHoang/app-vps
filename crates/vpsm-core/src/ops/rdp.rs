@@ -67,7 +67,7 @@ pub fn validate_port(input: &str) -> Result<u16> {
 pub fn set_port(port: u16) -> Result<String> {
     privilege::require_admin()?;
     // Đổi cổng sẽ dựng lại quy tắc từ whitelist tĩnh, làm mất sạch giấy phép
-    // cổng gác đang cấp — kể cả giấy phép cho chính người đang ngồi gõ.
+    // cửa gác đang cấp — kể cả giấy phép cho chính người đang ngồi gõ.
     crate::gate::refuse_if_enabled("Cổng RDP")?;
 
     let current = status().port;

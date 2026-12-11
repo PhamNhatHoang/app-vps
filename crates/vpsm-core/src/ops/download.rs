@@ -64,7 +64,7 @@ pub fn download_dir() -> PathBuf {
 /// Nơi một mục đi tới, tùy theo nhóm của nó.
 ///
 /// Công cụ NRO là thứ người dùng mở ra dùng ngay sau khi tải, nên chúng ra
-/// thẳng Desktop. Phần mềm ở tab Tiện ích thì chỉ cần cài một lần rồi quên,
+/// thẳng Desktop. Phần mềm thường dùng thì chỉ cần cài một lần rồi quên,
 /// nên nằm trong Downloads cho gọn.
 pub fn dest_dir(section: Section) -> PathBuf {
     match section {
@@ -311,7 +311,7 @@ fn try_extract(
         return (
             None,
             Some(
-                "máy chưa có 7-Zip hoặc WinRAR để giải nén, hãy cài 7-Zip ở tab Tiện ích"
+                "máy chưa có 7-Zip hoặc WinRAR để giải nén, hãy cài một trong hai rồi thử lại"
                     .to_string(),
             ),
         );

@@ -4,7 +4,7 @@
 //! thao tác người dùng đều được ghi vào nhật ký kiểm toán.
 //!
 //! Tệp này giữ khung cửa sổ và tab Tổng quan; mỗi tab còn lại có một tệp
-//! riêng cài đặt global của nó (`tuning.rs`, `login.rs`, `security.rs`,
+//! riêng cài đặt global của nó (`login.rs`, `security.rs`,
 //! `tools.rs`).
 
 use crate::actions::{self, Action};
@@ -261,7 +261,6 @@ impl App {
             });
         }
 
-        self.install_tuning(ui);
         self.install_login(ui);
         self.install_security(ui);
         self.install_gate(ui);
@@ -448,7 +447,6 @@ impl App {
 
         match refresh {
             Refresh::None => {}
-            Refresh::Tuning => self.refresh_tuning(ui),
             Refresh::Login => self.refresh_login(ui),
             Refresh::Security => self.refresh_security(ui),
             Refresh::Gate => self.refresh_gate(ui),
@@ -556,13 +554,14 @@ fn row(key: &str, value: &str) -> InfoRow {
 fn page_header(index: i32) -> (&'static str, &'static str) {
     match index {
         0 => ("Tổng quan", ""),
-        1 => ("Tối ưu", "Tinh chỉnh Windows cho VPS cấu hình thấp"),
-        2 => ("Đăng nhập & RDP", "Tài khoản Windows và cổng kết nối từ xa"),
+        1 => ("Tài khoản & RDP", "Tài khoản Windows và cổng kết nối từ xa"),
+        2 => (
+            "Đăng nhập nâng cao",
+            "Đóng cổng RDP, duyệt từng lần đăng nhập qua Telegram",
+        ),
         3 => ("Bảo mật", "Giới hạn IP, chặn IP và chống dò mật khẩu"),
-        4 => ("Cổng gác", "Đóng cổng RDP, duyệt từng lần qua Telegram"),
-        5 => ("Tiện ích", "Cài đặt nhanh các phần mềm thường dùng"),
-        6 => ("NRO Teamobi", "Tải công cụ hỗ trợ"),
-        7 => ("NRO Băng", "Tải công cụ hỗ trợ"),
+        4 => ("ngocrongonline.com", "Tải công cụ hỗ trợ"),
+        5 => ("nrobang.xyz", "Tải công cụ hỗ trợ"),
         _ => ("Tổng quan", ""),
     }
 }

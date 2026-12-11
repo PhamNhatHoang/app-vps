@@ -6,7 +6,7 @@ import { TextField } from "../components/text-field.slint";
 import { Badge } from "../components/badge.slint";
 import { ScrollList } from "../components/scroll-list.slint";
 
-// Tab "Đăng nhập & RDP": tài khoản Windows và cổng kết nối.
+// Tab "Tài khoản & RDP": tài khoản Windows và cổng kết nối.
 //
 // Ba thao tác trên trang này đều có thể làm người dùng mất đường vào máy chủ
 // của chính mình, nên mỗi thao tác đi kèm một câu nói rõ hậu quả ngay cạnh
@@ -288,7 +288,7 @@ export component LoginRdpPage inherits VerticalLayout {
                 horizontal-stretch: 0;
                 Button {
                     label: "Mở lại tường lửa";
-                    // Cổng gác là chủ của quy tắc này khi đang bật.
+                    // Cửa gác là chủ của quy tắc này khi đang bật.
                     enabled: Shell.busy-action == "" && !Gate.enabled;
                     clicked => { Login.reopen-firewall(); }
                 }

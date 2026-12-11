@@ -1,7 +1,8 @@
-//! Tab "Tiện ích" và hai tab NRO: nối global `Tools` với lớp tải tệp.
+//! Hai tab Ngọc Rồng: nối global `Tools` với lớp tải tệp.
 //!
-//! Ba tab dùng chung một danh mục và một cơ chế tải; khác nhau chỉ ở phần
-//! `Section` của mỗi mục.
+//! Hai tab dùng chung một danh mục và một cơ chế tải; khác nhau chỉ ở phần
+//! `Section` của mỗi mục. Mục `Section::Utility` vẫn nằm trong `catalog.json`
+//! nhưng không còn tab nào hiện nó.
 
 use crate::job::{self, Msg, Refresh};
 use crate::state::App;
@@ -14,24 +15,12 @@ use vpsm_core::audit::Category;
 use vpsm_core::catalog::Section;
 use vpsm_core::ops::{download, Outcome};
 
-/// Nhóm mà nút "Mở thư mục" trỏ tới.
-///
-/// Chỉ tab Tiện ích còn nút này; hai tab NRO giải nén thẳng ra Desktop nên
-/// không có gì để mở.
-const FOLDER_SECTION: Section = Section::Utility;
-
-/// Thứ tự ba danh sách trong `tool_models`.
-const SECTIONS: [Section; 3] = [Section::Utility, Section::Teamobi, Section::Bang];
+/// Thứ tự hai danh sách trong `tool_models`.
+const SECTIONS: [Section; 2] = [Section::Teamobi, Section::Bang];
 
 impl App {
     pub fn install_tools(self: &Rc<Self>, ui: &AppWindow) {
         let g = ui.global::<Tools>();
-        g.set_download_dir(
-            download::dest_dir(FOLDER_SECTION)
-                .display()
-                .to_string()
-                .into(),
-        );
 
         let mut models = Vec::new();
         for section in SECTIONS {
@@ -52,9 +41,8 @@ impl App {
             models.push(Rc::new(VecModel::from(rows)));
         }
 
-        g.set_utilities(ModelRc::from(models[0].clone()));
-        g.set_teamobi(ModelRc::from(models[1].clone()));
-        g.set_bang(ModelRc::from(models[2].clone()));
+        g.set_teamobi(ModelRc::from(models[0].clone()));
+        g.set_bang(ModelRc::from(models[1].clone()));
         *self.tool_models.borrow_mut() = models;
 
         {
@@ -75,25 +63,11 @@ impl App {
                 }
             });
         }
-        {
-            let app = self.clone();
-            let ui_weak = ui.as_weak();
-            g.on_open_folder(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    let outcome = Outcome::from_result(
-                        Category::System,
-                        "Mở thư mục tải về",
-                        download::open_dest_dir(FOLDER_SECTION),
-                    );
-                    app.finish(&ui, outcome, Refresh::None);
-                }
-            });
-        }
     }
 
     /// Cập nhật một dòng trong danh sách tải.
     ///
-    /// Phải quét cả ba danh sách vì id là duy nhất trên toàn danh mục nhưng
+    /// Phải quét cả hai danh sách vì id là duy nhất trên toàn danh mục nhưng
     /// lời gọi tới đây không cho biết nó thuộc tab nào.
     pub fn set_tool_status(&self, _ui: &AppWindow, id: &str, status: &str, busy: bool, ratio: f32) {
         for model in self.tool_models.borrow().iter() {

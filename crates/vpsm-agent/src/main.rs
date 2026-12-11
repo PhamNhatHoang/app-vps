@@ -1,7 +1,7 @@
 //! Dịch vụ nền của VPS Manager.
 //!
 //! Chạy dưới SYSTEM, không phụ thuộc phiên đăng nhập nào. Đây là chỗ duy
-//! nhất ghi quy tắc tường lửa khi cổng gác bật, và là chỗ duy nhất nói
+//! nhất ghi quy tắc tường lửa khi cửa gác bật, và là chỗ duy nhất nói
 //! chuyện với Telegram.
 //!
 //! Hai cách chạy:
@@ -11,7 +11,7 @@
 //! - `vpsm-agent.exe` — chạy thẳng ở cửa sổ dòng lệnh, Ctrl+C để dừng. Chỉ
 //!   để dò lỗi lúc phát triển, vì nó dừng ngay khi người dùng đăng xuất.
 
-mod command;
+mod link;
 mod service;
 mod worker;
 

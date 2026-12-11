@@ -16,21 +16,7 @@ export struct ActivityItem {
     color: brush,
 }
 
-// Một mục tinh chỉnh ở tab Tối ưu.
-export struct TuneRow {
-    id: string,
-    title: string,
-    reason: string,
-    // Trạng thái hiện tại, ví dụ `Đang chạy · Tự động`.
-    detail: string,
-    // Đã ở trạng thái tối ưu chưa.
-    applied: bool,
-    // Áp dụng được trên máy này không.
-    available: bool,
-    needs-admin: bool,
-}
-
-// Một tài khoản đăng nhập Windows ở tab Đăng nhập & RDP.
+// Một tài khoản đăng nhập Windows ở tab Tài khoản & RDP.
 export struct AccountRow {
     name: string,
     // `Quản trị` hoặc `Người dùng`.
@@ -60,7 +46,7 @@ export struct LoginRow {
     success: bool,
 }
 
-// Một công cụ tải được ở tab Tiện ích và hai tab NRO.
+// Một công cụ tải được ở hai tab Ngọc Rồng.
 export struct ToolRow {
     id: string,
     name: string,
@@ -109,14 +95,6 @@ export global Metrics {
     callback ram-interval-changed(int);
 }
 
-export global Tuning {
-    in property <[TuneRow]> rows: [];
-    // Bật (`true`) hoặc trả về mặc định (`false`) một mục.
-    callback toggle(string, bool);
-    callback refresh();
-}
-
-// Tab "Đăng nhập & RDP": tài khoản Windows và cổng kết nối.
 export global Login {
     in property <[AccountRow]> accounts: [];
     // Tài khoản đang được chọn để đổi tên / đổi mật khẩu.
@@ -156,8 +134,6 @@ export global Security {
     in property <string> auto-block-status;
 
     // --- Khóa tài khoản khi đăng nhập sai ---
-    in property <string> lockout-summary;
-    in property <bool> lockout-enabled: false;
 
     // --- Chặn IP ---
     in property <[BlockedIpRow]> blocked: [];
@@ -169,7 +145,6 @@ export global Security {
     callback set-scope(string);
     callback clear-scope();
     callback toggle-auto-block(bool);
-    callback toggle-lockout(bool);
     callback block-ip(string);
     callback unblock-ip(string);
     callback unblock-all();
@@ -177,7 +152,7 @@ export global Security {
     callback refresh();
 }
 
-// Cổng gác RDP duyệt qua Telegram.
+// Cửa gác RDP duyệt qua Telegram.
 //
 // Mọi thứ ở đây đều do dịch vụ nền thực thi; giao diện chỉ ghi ý muốn ra tệp
 // rồi hiển thị lại trạng thái dịch vụ báo về. Xem `vpsm_core::gate`.
@@ -187,15 +162,22 @@ export global Gate {
     in property <bool> service-running: false;
     in property <string> service-summary;
 
-    // --- Bot Telegram ---
-    in property <bool> token-saved: false;
-    in property <string> bot-name;
-    in-out property <string> token-input;
-    in property <int> chat-count: 0;
-    // Mã ghép đang chờ, rỗng nghĩa là không có.
-    in property <string> pair-code;
+    // --- Liên kết Telegram ---
+    //
+    // Chỉ có đúng một bot cho mọi máy, và một máy chủ trung chuyển đứng sau
+    // nó. Vì sao phải có máy chủ: getUpdates của Telegram là hàng đợi MỘT
+    // người đọc, nhiều máy cùng hỏi một bot thì cướp lệnh của nhau.
+    in property <bool> linked: false;
+    in property <string> linked-name;
+    // Tên bot, có sẵn dấu @. Máy chủ nói cho máy biết.
+    in property <string> relay-bot;
+    // Mã nhận máy người dùng đang gõ, và kết quả lần gõ gần nhất.
+    in-out property <string> claim-input;
+    in property <string> claim-note;
+    // Đã bấm Liên kết, đang chờ dịch vụ nền hỏi máy chủ.
+    in property <bool> link-pending: false;
 
-    // --- Cổng gác ---
+    // --- Cửa gác ---
     in property <bool> enabled: false;
     in property <string> state-summary;
     in property <string> warning;
@@ -204,8 +186,8 @@ export global Gate {
 
     callback install-service();
     callback uninstall-service();
-    callback save-token(string);
-    callback make-pair-code();
+    callback send-claim(string);
+    callback unlink();
     callback toggle-gate(bool);
     callback open-current-ip();
     callback close-all();
@@ -213,17 +195,12 @@ export global Gate {
 }
 
 export global Tools {
-    // Phần mềm thường dùng ở tab Tiện ích.
-    in property <[ToolRow]> utilities: [];
     // Công cụ NRO Teamobi.
     in property <[ToolRow]> teamobi: [];
     // Công cụ NRO Băng.
     in property <[ToolRow]> bang: [];
-    // Thư mục các tệp tải về được lưu vào.
-    in property <string> download-dir;
 
     callback download(string);
     // Chạy trình cài đặt đã tải về. Chỉ chạy khi người dùng bấm.
     callback install(string);
-    callback open-folder();
 }

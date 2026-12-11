@@ -1,4 +1,8 @@
-//! Các tinh chỉnh Windows cho VPS cấu hình thấp — tab "Tối ưu".
+//! Các tinh chỉnh Windows cho VPS cấu hình thấp.
+//!
+//! Giao diện đã bỏ tab "Tối ưu" nên hiện không có màn hình nào gọi tới đây;
+//! mô-đun vẫn đứng vì nó là một phần của thư viện lõi, có kiểm thử riêng và
+//! `examples/ops.rs` vẫn chạy qua nó.
 //!
 //! Nguyên tắc của cả tab này:
 //!

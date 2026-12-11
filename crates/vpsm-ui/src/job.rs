@@ -17,7 +17,6 @@ use vpsm_core::ops::Outcome;
 pub enum Refresh {
     /// Không cần đọc lại gì.
     None,
-    Tuning,
     Login,
     Security,
     Gate,

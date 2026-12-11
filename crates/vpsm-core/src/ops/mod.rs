@@ -11,7 +11,6 @@ pub mod eventlog;
 pub mod firewall;
 pub mod ipscope;
 pub mod knock;
-pub mod lockout;
 pub mod power;
 pub mod ram;
 pub mod rdp;

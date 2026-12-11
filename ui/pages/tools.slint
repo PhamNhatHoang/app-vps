@@ -4,7 +4,7 @@ import { Card } from "../components/card.slint";
 import { Button } from "../components/button.slint";
 import { ScrollList } from "../components/scroll-list.slint";
 
-// Danh sách tải — dùng chung cho tab "Tiện ích" và hai tab NRO.
+// Danh sách tải — dùng chung cho hai tab Ngọc Rồng.
 //
 // Một component cho cả ba vì ba tab khác nhau đúng ở dữ liệu: cùng cách hiển
 // thị, cùng cách tải, cùng chỗ lưu.
@@ -18,7 +18,6 @@ export component ToolsPage inherits VerticalLayout {
     // Tab NRO không cần: công cụ được giải nén thẳng ra Desktop, nên chỗ
     // lưu đã nằm ngay trước mắt người dùng và một dòng nhắc lại điều đó
     // chỉ chiếm chỗ.
-    in property <bool> show-location: true;
 
     spacing: Theme.gap;
 
@@ -149,25 +148,5 @@ export component ToolsPage inherits VerticalLayout {
             }
         }
 
-        if root.show-location: HorizontalLayout {
-            vertical-stretch: 0;
-            spacing: 8px;
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 1;
-                min-width: 0px;
-                preferred-width: 0px;
-                Text {
-                    text: "Lưu vào: " + Tools.download-dir;
-                    font-size: 10px;
-                    color: Theme.text-faint;
-                    overflow: elide;
-                }
-            }
-            Button {
-                label: "Mở thư mục";
-                clicked => { Tools.open-folder(); }
-            }
-        }
     }
 }

@@ -10,16 +10,17 @@ import { ScrollList } from "../components/scroll-list.slint";
 // Tab "Bảo mật": ba lớp phòng thủ cho cửa RDP.
 //
 // Thứ tự trên trang theo mức độ chặn, từ ngoài vào trong: ai được gõ cửa
-// (whitelist IP) → ai bị cấm hẳn (chặn IP) → sai mật khẩu thì sao (khóa tài
-// khoản) → chuyện gì đã xảy ra (nhật ký).
+// (whitelist IP) → ai dò mật khẩu thì cấm hẳn (chặn IP) → danh sách đã cấm
+// → chuyện gì đã xảy ra (nhật ký).
 export component SecurityPage inherits VerticalLayout {
     spacing: Theme.gap;
 
-    // Hàng ngang, không phải cột dọc: hai thẻ cùng hàng luôn cao bằng nhau
-    // nên mép trên và mép dưới của chúng thẳng với nhau. Cái giá là thẻ ít
-    // nội dung hơn để lại một khoảng trống ở đáy; giữ chữ trong hai thẻ
-    // này ngắn và cân nhau thì khoảng đó không đáng kể.
-    // --- Hàng trên: giới hạn IP | khóa tài khoản ---
+    // --- Hàng trên: ai được vào | ai bị cấm ---
+    //
+    // Hai thẻ cùng hàng luôn cao bằng nhau, nên thẻ ít nội dung hơn phải bù
+    // một khoảng trống. Giữ được khoảng đó nhỏ bằng hai cách: chữ trong hai
+    // thẻ ngắn và cân nhau, và mọi dòng có nội dung đổi theo trạng thái đều
+    // bị ghim chiều cao — nếu không, mỗi lần bấm công tắc là cả hàng giật.
     HorizontalLayout {
         spacing: Theme.gap;
         vertical-stretch: 0;
@@ -29,11 +30,9 @@ export component SecurityPage inherits VerticalLayout {
             min-width: 0px;
             preferred-width: 0px;
             title: "Giới hạn IP kết nối RDP";
-            subtitle: "Chỉ các IP trong danh sách mới kết nối được RDP.";
 
             HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
+                spacing: 8px;
                 Badge {
                     label: Security.scope-active ? "Đang giới hạn" : "Mở cho mọi IP";
                     tone: Security.scope-active ? "ok" : "warn";
@@ -44,6 +43,9 @@ export component SecurityPage inherits VerticalLayout {
                     color: Theme.text-muted;
                     vertical-alignment: center;
                     overflow: elide;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
                 }
             }
 
@@ -51,7 +53,7 @@ export component SecurityPage inherits VerticalLayout {
                 spacing: 8px;
                 TextField {
                     horizontal-stretch: 1;
-                    placeholder: "IP được phép, cách nhau bằng dấu phẩy";
+                    placeholder: "IP, cách nhau dấu phẩy";
                     text <=> Security.scope-input;
                     enabled: Shell.busy-action == "" && !Gate.enabled;
                     accepted(v) => { Security.set-scope(v); }
@@ -62,28 +64,16 @@ export component SecurityPage inherits VerticalLayout {
                     enabled: Shell.busy-action == "" && Security.scope-input != "" && !Gate.enabled;
                     clicked => { Security.set-scope(Security.scope-input); }
                 }
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-                Text {
-                    text: Gate.enabled
-                        ? "Danh sách này đang do Cổng gác quản lý."
-                        : "Thiếu IP của bạn trong danh sách là mất đường vào máy.";
-                    font-size: 10px;
-                    color: #B45309;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    preferred-width: 0px;
-                }
                 Button {
-                    label: "Mở cho mọi IP";
+                    label: "Mở mọi IP";
                     enabled: Shell.busy-action == "" && !Gate.enabled;
                     clicked => { Security.clear-scope(); }
                 }
             }
+
+            // Không có dòng cảnh báo ở đây: hộp xác nhận lúc bấm "Áp dụng"
+            // đã nói rõ hơn nhiều — nêu đúng danh sách sắp áp, và nhắc rằng
+            // thiếu địa chỉ của mình thì chỉ còn đường vào qua console.
 
             Rectangle { vertical-stretch: 1; }
         }
@@ -92,40 +82,23 @@ export component SecurityPage inherits VerticalLayout {
             horizontal-stretch: 1;
             min-width: 0px;
             preferred-width: 0px;
-            title: "Chặn khi đăng nhập sai";
+            title: "Chặn IP dò mật khẩu";
 
-            // --- Lớp 1: chặn IP tự động ---
             HorizontalLayout {
                 spacing: 8px;
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
+                Badge {
+                    label: Security.auto-block-enabled ? "Đang chạy nền" : "Chưa bật";
+                    tone: Security.auto-block-enabled ? "ok" : "warn";
+                }
+                Text {
+                    text: "Sai quá " + Security.auto-block-threshold + " lần trong 30 phút thì chặn.";
+                    font-size: 10px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    overflow: elide;
                     horizontal-stretch: 1;
                     min-width: 0px;
                     preferred-width: 0px;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        Text {
-                            text: "Tự chặn IP dò mật khẩu";
-                            font-size: 12px;
-                            font-weight: 700;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                        }
-                        Badge {
-                            label: Security.auto-block-enabled ? "Đang chạy nền" : "Chưa bật";
-                            tone: Security.auto-block-enabled ? "ok" : "warn";
-                        }
-                    }
-                    Text {
-                        text: Security.auto-block-enabled
-                            ? Security.auto-block-status
-                            : "Mỗi phút quét nhật ký, chặn IP sai quá " + Security.auto-block-threshold + " lần trong 30 phút.";
-                        font-size: 10px;
-                        color: Theme.text-faint;
-                        wrap: word-wrap;
-                    }
                 }
                 VerticalLayout {
                     alignment: center;
@@ -138,74 +111,27 @@ export component SecurityPage inherits VerticalLayout {
                 }
             }
 
-            Text {
-                text: "Không chặn IP của bạn, cũng không chặn IP vừa đăng nhập được.";
-                font-size: 10px;
-                color: #15803D;
-                wrap: word-wrap;
-            }
-
-            Rectangle { height: 1px; background: Theme.border; }
-
-            // --- Lớp 2: khóa tài khoản ---
+            // Nút chạy tay của đúng tính năng này — trước nó nằm ở thẻ "IP
+            // đã chặn", cạnh nút bỏ chặn, hai việc ngược nhau mà đứng cạnh
+            // nhau. Kết quả lượt quét nằm ngay bên phải nút thay vì chiếm
+            // một dòng riêng: dòng riêng ấy rỗng suốt cho tới lượt quét đầu.
             HorizontalLayout {
                 spacing: 8px;
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
+                vertical-stretch: 0;
+                Button {
+                    label: "Quét & chặn ngay";
+                    enabled: Shell.busy-action == "";
+                    clicked => { Security.auto-block(); }
+                }
+                Text {
+                    text: Security.auto-block-status;
+                    font-size: 10px;
+                    color: Theme.text-faint;
+                    vertical-alignment: center;
+                    overflow: elide;
                     horizontal-stretch: 1;
                     min-width: 0px;
                     preferred-width: 0px;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        Text {
-                            text: "Tự khóa tài khoản";
-                            font-size: 12px;
-                            font-weight: 700;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                        }
-                        Badge {
-                            label: Security.lockout-enabled ? "Đang bật" : "Chưa bật";
-                            tone: Security.lockout-enabled ? "warn" : "muted";
-                        }
-                    }
-                    Text {
-                        text: Security.lockout-summary;
-                        font-size: 10px;
-                        color: Theme.text-faint;
-                        wrap: word-wrap;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 0;
-                    Toggle {
-                        on: Security.lockout-enabled;
-                        enabled: Shell.busy-action == "";
-                        toggled(v) => { Security.toggle-lockout(v); }
-                    }
-                }
-            }
-
-            // Cảnh báo này quan trọng hơn vẻ ngoài của nó. Khóa tài khoản
-            // trên một máy chủ RDP mở ra Internet là con dao hai lưỡi: kẻ dò
-            // mật khẩu không cần đoán đúng, chỉ cần gõ sai đủ số lần là tài
-            // khoản bị khóa — và người bị khóa ra ngoài là chủ máy.
-            if Security.lockout-enabled: Rectangle {
-                border-radius: Theme.radius-sm;
-                background: #FEF3C7;
-                vertical-stretch: 0;
-                HorizontalLayout {
-                    padding: 8px;
-                    Text {
-                        text: "Kẻ tấn công gõ sai liên tục là khóa được bạn ra ngoài. Tự chặn IP an toàn hơn.";
-                        font-size: 10px;
-                        font-weight: 600;
-                        color: #B45309;
-                        wrap: word-wrap;
-                    }
                 }
             }
 
@@ -299,11 +225,6 @@ export component SecurityPage inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 8px;
                 vertical-stretch: 0;
-                Button {
-                    label: "Quét & chặn tự động";
-                    enabled: Shell.busy-action == "";
-                    clicked => { Security.auto-block(); }
-                }
                 Rectangle { horizontal-stretch: 1; }
                 Button {
                     label: "Bỏ chặn tất cả";

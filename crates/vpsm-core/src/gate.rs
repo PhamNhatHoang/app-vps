@@ -1,4 +1,4 @@
-//! Cổng gác RDP: cổng đóng sẵn, chỉ mở cho địa chỉ vừa được duyệt.
+//! Cửa gác RDP: cổng đóng sẵn, chỉ mở cho địa chỉ vừa được duyệt.
 //!
 //! Khác với [`crate::ops::ipscope`] ở một điểm: whitelist là danh sách tĩnh
 //! bạn tự gõ, còn ở đây là **giấy phép có hạn** do bạn duyệt qua Telegram.
@@ -9,7 +9,7 @@
 //! Quy tắc `VPSManager_RDP` là một quy tắc duy nhất, và mỗi lần ghi là xoá
 //! rồi tạo lại ([`crate::ops::firewall::allow_rdp_port`]). Hai tiến trình
 //! cùng ghi sẽ có lúc không còn quy tắc nào, và mỗi bên tin vào danh sách
-//! của riêng mình. Nên khi cổng gác bật, **dịch vụ nền là chủ duy nhất** của
+//! của riêng mình. Nên khi cửa gác bật, **dịch vụ nền là chủ duy nhất** của
 //! quy tắc đó; giao diện chỉ ghi ý muốn ra tệp rồi đợi.
 //!
 //! # Vì sao giấy phép và whitelist nằm ở hai tệp
@@ -70,9 +70,9 @@ impl Lease {
     }
 }
 
-/// Cổng gác có đang bật không.
+/// Cửa gác có đang bật không.
 ///
-/// Dùng để các đường ghi tường lửa khác tự từ chối: khi cổng gác bật thì
+/// Dùng để các đường ghi tường lửa khác tự từ chối: khi cửa gác bật thì
 /// dịch vụ nền là chủ duy nhất của quy tắc `VPSManager_RDP`, và mọi thay đổi
 /// từ nơi khác sẽ bị nó ghi đè trong vài giây — lặng lẽ, nên khó hiểu hơn
 /// hẳn một lời từ chối thẳng thắn.
@@ -80,11 +80,11 @@ pub fn is_enabled() -> bool {
     MachineSettings::load().gate_enabled
 }
 
-/// Lời từ chối chung cho các thao tác đụng tường lửa RDP khi cổng gác đang bật.
+/// Lời từ chối chung cho các thao tác đụng tường lửa RDP khi cửa gác đang bật.
 pub fn refuse_if_enabled(what: &str) -> Result<()> {
     if is_enabled() {
         return Err(crate::CoreError::other(format!(
-            "{what} đang do cổng gác quản lý — tắt cổng gác ở tab Cổng gác trước"
+            "{what} đang do cửa gác quản lý — tắt cửa gác ở tab Đăng nhập nâng cao trước"
         )));
     }
     Ok(())
@@ -136,20 +136,33 @@ pub fn effective_scope(static_list: &[String], leases: &[Lease]) -> Vec<String> 
 /// Tường lửa đang ở trạng thái nào.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Applied {
-    /// Cổng gác tắt — quy tắc do giao diện quản lý như trước.
+    /// Cửa gác tắt — quy tắc do giao diện quản lý như trước.
     Unmanaged,
     /// Không có quy tắc cho phép nào: cổng đóng với mọi địa chỉ.
     Closed,
     /// Đang mở cho đúng các địa chỉ này.
     Open(Vec<String>),
+    /// Mất đường duyệt quá lâu nên đã lùi về danh sách IP tĩnh.
+    ///
+    /// Cửa gác vẫn bật, nhưng không còn ai duyệt được thì giữ cửa đóng chỉ
+    /// là tự khoá mình ra ngoài. Lùi về đúng thứ giao diện quản lý trước đó.
+    Fallback(Vec<String>),
 }
 
 impl Applied {
     pub fn summary(&self) -> String {
         match self {
-            Applied::Unmanaged => "Cổng gác đang tắt".to_string(),
+            Applied::Unmanaged => "Cửa gác đang tắt".to_string(),
             Applied::Closed => "Cổng RDP đang đóng với mọi địa chỉ".to_string(),
             Applied::Open(list) => format!("Đang mở cho {}: {}", list.len(), list.join(", ")),
+            Applied::Fallback(list) if list.is_empty() => {
+                "Mất đường duyệt Telegram — đã mở lại cho mọi IP vì không có danh sách tĩnh"
+                    .to_string()
+            }
+            Applied::Fallback(list) => format!(
+                "Mất đường duyệt Telegram — đã lùi về danh sách IP tĩnh: {}",
+                list.join(", ")
+            ),
         }
     }
 }
@@ -209,7 +222,7 @@ pub fn revoke_all() -> Result<usize> {
 ///
 /// Gọi được nhiều lần mà không hại gì: người gọi tự so với lần trước để
 /// khỏi chạy `netsh` mỗi hai giây.
-pub fn apply(cfg: &MachineSettings) -> Result<Applied> {
+pub fn apply(cfg: &MachineSettings, link_down_minutes: Option<u32>) -> Result<Applied> {
     let now = LocalTime::now();
     let (keep, expired) = prune(leases(), &now);
     if !expired.is_empty() {
@@ -221,6 +234,19 @@ pub fn apply(cfg: &MachineSettings) -> Result<Applied> {
 
     if !cfg.gate_enabled {
         return Ok(Applied::Unmanaged);
+    }
+
+    // Không còn ai duyệt được mà vẫn giữ cửa đóng thì cửa gác thôi gác máy
+    // chủ, nó khoá chính chủ ra ngoài. Quá hạn chờ thì trả tường lửa về đúng
+    // thứ giao diện quản lý, và nói rõ trong nhật ký là đã lùi.
+    if should_fall_back(cfg, link_down_minutes) {
+        let statics = ipscope::current();
+        let port = rdp::status().port;
+        firewall::allow_rdp_port(port, &statics)?;
+        if statics.is_empty() {
+            firewall::restore_builtin_rdp()?;
+        }
+        return Ok(Applied::Fallback(statics));
     }
 
     let scope = effective_scope(&ipscope::current(), &keep);
@@ -237,7 +263,15 @@ pub fn apply(cfg: &MachineSettings) -> Result<Applied> {
     }
 }
 
-/// Trả tường lửa về cho giao diện quản lý: dùng khi tắt cổng gác hoặc khi
+/// Cửa gác có phải lùi về danh sách IP tĩnh không.
+///
+/// Tách ra khỏi [`apply`] để kiểm thử được: `apply` còn gọi `netsh`, không
+/// chạy được trong bài kiểm thử.
+pub fn should_fall_back(cfg: &MachineSettings, link_down_minutes: Option<u32>) -> bool {
+    link_down_minutes.is_some_and(|m| m >= cfg.offline_grace_minutes())
+}
+
+/// Trả tường lửa về cho giao diện quản lý: dùng khi tắt cửa gác hoặc khi
 /// dịch vụ dừng có kiểm soát.
 ///
 /// **Không bao giờ để máy đứng lại với cổng đóng mà không còn ai mở được.**
@@ -254,14 +288,24 @@ pub fn release() -> Result<()> {
     Ok(())
 }
 
-/// Những gì giao diện cần biết về cổng gác, gom lại một chỗ.
+/// Những gì giao diện cần biết về cửa gác, gom lại một chỗ.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Status {
     /// Lần cuối dịch vụ nền cập nhật tệp này.
     pub updated: Option<LocalTime>,
-    /// Dịch vụ nền có gọi được Telegram ở lượt gần nhất không.
-    pub telegram_ok: bool,
+    /// Dịch vụ nền có gọi được máy chủ trung chuyển ở lượt gần nhất không.
+    pub relay_ok: bool,
+    /// Máy đã liên kết với một tài khoản Telegram chưa.
+    pub linked: bool,
+    /// Tên tài khoản đang liên kết, để hiện lại cho người dùng.
+    pub linked_name: String,
+    /// Tên bot chung, không có `@`. Máy chủ nói cho máy biết, để giao diện
+    /// chỉ đúng chỗ cho người dùng tìm.
+    pub bot_name: String,
+    /// Kết quả lần gõ mã gần nhất, hiện ngay dưới ô nhập. Rỗng nghĩa là
+    /// chưa gõ lần nào.
+    pub claim_note: String,
     /// Lỗi gần nhất, rỗng nghĩa là không có.
     pub last_error: String,
     /// Tường lửa đang ở trạng thái nào.
@@ -284,7 +328,7 @@ impl Status {
             .and_then(|_| serde_json::to_string_pretty(self).map_err(Into::into))
             .and_then(|json| fsx::write_atomic(&path, &json));
         if let Err(e) = result {
-            log::error(&format!("Không ghi được trạng thái cổng gác: {e}"));
+            log::error(&format!("Không ghi được trạng thái cửa gác: {e}"));
         }
     }
 
@@ -357,7 +401,7 @@ mod tests {
     #[test]
     fn pham_vi_rong_la_dong_han_khong_phai_mo_het() {
         // Ghi chú này tồn tại vì `firewall::allow_rdp_port` hiểu danh sách
-        // rỗng là "mọi IP". Cổng gác phải xoá quy tắc, không gọi hàm đó.
+        // rỗng là "mọi IP". Cửa gác phải xoá quy tắc, không gọi hàm đó.
         assert!(effective_scope(&[], &[]).is_empty());
     }
 
@@ -386,5 +430,26 @@ mod tests {
         assert!(s.alive(&now));
         s.updated = None;
         assert!(!s.alive(&now), "chưa từng chạy cũng là không sống");
+    }
+
+    #[test]
+    fn mat_duong_duyet_qua_han_thi_lui_ve_danh_sach_tinh() {
+        let mut cfg = MachineSettings {
+            gate_enabled: true,
+            offline_grace_minutes: 10,
+            ..Default::default()
+        };
+
+        assert!(!should_fall_back(&cfg, None), "đang lành thì cứ gác");
+        assert!(!should_fall_back(&cfg, Some(9)), "chưa hết hạn chờ");
+        assert!(should_fall_back(&cfg, Some(10)), "đúng hạn là lùi");
+        assert!(should_fall_back(&cfg, Some(600)));
+
+        // Giá trị vô nghĩa bị kẹp lại, không biến thành "không bao giờ lùi".
+        cfg.offline_grace_minutes = 0;
+        assert!(
+            should_fall_back(&cfg, Some(1)),
+            "0 phút bị kẹp lên 1, chứ không thành vô hạn"
+        );
     }
 }

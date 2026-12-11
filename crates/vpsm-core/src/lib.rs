@@ -19,10 +19,10 @@ pub mod paths;
 pub mod privilege;
 pub mod proc;
 pub mod registry;
+pub mod relay;
 pub mod server;
 pub mod session;
 pub mod settings;
-pub mod telegram;
 pub mod time;
 pub mod winstr;
 

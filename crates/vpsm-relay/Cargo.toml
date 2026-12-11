@@ -1,0 +1,21 @@
+[package]
+name = "vpsm-relay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Máy chủ trung chuyển chạy trên Linux, nên crate này KHÔNG được phụ thuộc
+# vào `vpsm-core` (cả crate đó gắn với Windows). Phần dùng chung duy nhất là
+# `vpsm-tg`.
+[dependencies]
+vpsm-tg = { path = "../vpsm-tg" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# Máy chủ HTTP nhỏ, thuần Rust, không async. Tự viết lớp bóc HTTP cho một
+# dịch vụ nhìn ra Internet là chỗ dễ sai nhất mà không ai nhìn thấy, nên
+# dùng thư viện đã có người soi.
+tiny_http = "0.12.0"
+# Số ngẫu nhiên an toàn và SHA-256. `ring` đã nằm sẵn trong cây phụ thuộc
+# (rustls dùng nó), nên đây không phải thư viện mới.
+ring = "0.17.14"

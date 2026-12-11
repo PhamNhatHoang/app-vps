@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 /// Nhóm của một mục, quyết định nó hiện ở tab nào.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Section {
-    /// Tab "Tiện ích" — phần mềm thường dùng.
+    /// Phần mềm thường dùng. Không còn tab nào hiện nhóm này; giữ lại vì
+    /// `catalog.json` vẫn khai báo nó và lớp tải vẫn dùng được.
     Utility,
     /// Tab "NRO Teamobi".
     Teamobi,

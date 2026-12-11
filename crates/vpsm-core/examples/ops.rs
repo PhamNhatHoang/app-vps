@@ -117,12 +117,6 @@ fn main() {
         Err(e) => println!("  Lỗi: {e}"),
     }
 
-    println!("\n== KHÓA TÀI KHOẢN ==");
-    match ops::lockout::get() {
-        Ok(l) => println!("  {}", l.summary()),
-        Err(e) => println!("  Lỗi: {e}"),
-    }
-
     println!("\n== DANH SÁCH IP ĐÃ CHẶN ==");
     let list = vpsm_core::blocklist::BlockList::load();
     if list.is_empty() {

@@ -105,7 +105,7 @@ pub fn rdp_scope_file() -> PathBuf {
     state_dir().join("rdp-allowed-ips.json")
 }
 
-/// Giấy phép mở cổng RDP có hạn, do cổng gác cấp.
+/// Giấy phép mở cổng RDP có hạn, do cửa gác cấp.
 ///
 /// Tách khỏi [`rdp_scope_file`] vì whitelist là ý muốn lâu dài của người dùng,
 /// còn đây là thứ dịch vụ nền tự sinh và tự dọn.
@@ -116,6 +116,15 @@ pub fn rdp_leases_file() -> PathBuf {
 /// Trạng thái dịch vụ nền ghi ra cho giao diện đọc.
 pub fn gate_status_file() -> PathBuf {
     state_dir().join("gate-status.json")
+}
+
+/// Danh tính của máy với máy chủ trung chuyển: mã máy và bí mật.
+///
+/// Tệp riêng vì **chỉ dịch vụ nền ghi** tệp này, còn `agent.json` thì chỉ
+/// giao diện ghi. Hai tiến trình cùng ghi đè một tệp JSON thì sớm muộn cũng
+/// có lần ghi đè mất phần của bên kia.
+pub fn relay_identity_file() -> PathBuf {
+    state_dir().join("relay-identity.json")
 }
 
 /// Những thay đổi chương trình đã làm với quy tắc tường lửa của Windows.

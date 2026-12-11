@@ -1,4 +1,4 @@
-//! Tab "Đăng nhập & RDP": tài khoản Windows và cổng kết nối.
+//! Tab "Tài khoản & RDP": tài khoản Windows và cổng kết nối.
 //!
 //! Ba thao tác trên tab này — đổi tên đăng nhập, đổi mật khẩu, đổi cổng RDP —
 //! đều có thể cắt đường vào máy chủ của chính người dùng, nên cả ba đi qua

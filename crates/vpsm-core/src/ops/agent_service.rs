@@ -7,7 +7,7 @@
 //! # Vì sao phải là dịch vụ
 //!
 //! Giao diện chạy trong phiên đăng nhập, nên nó biến mất đúng lúc cần canh
-//! nhất: khi chưa ai đăng nhập. Cổng gác phải gác được một máy vừa khởi
+//! nhất: khi chưa ai đăng nhập. Cửa gác phải gác được một máy vừa khởi
 //! động lại và chưa có ai vào — việc đó chỉ dịch vụ chạy dưới SYSTEM mới
 //! làm được.
 //!

@@ -1,4 +1,4 @@
-//! Tab "Cổng gác": nối global `Gate` với dịch vụ nền và lõi cổng gác.
+//! Tab "Đăng nhập nâng cao": nối global `Gate` với dịch vụ nền và lõi.
 //!
 //! Giao diện ở đây **không ghi tường lửa**. Nó chỉ ghi ý muốn vào cấu hình
 //! máy (`agent.json`) và danh sách giấy phép, rồi đọc lại trạng thái dịch vụ
@@ -15,16 +15,13 @@ use vpsm_core::gate;
 use vpsm_core::ops::{agent_service, ipscope, Outcome};
 use vpsm_core::settings::MachineSettings;
 use vpsm_core::time::LocalTime;
-use vpsm_core::{dpapi, session};
+use vpsm_core::session;
 
 /// Nhịp đọc lại trạng thái dịch vụ nền.
 ///
 /// Dịch vụ ghi tệp trạng thái mỗi 5 giây; đọc dày hơn chỉ tốn công mà không
 /// hiện ra gì mới.
 const POLL: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// Mã ghép sống bao lâu.
-const PAIR_MINUTES: i64 = 10;
 
 impl App {
     pub fn install_gate(self: &Rc<Self>, ui: &AppWindow) {
@@ -47,21 +44,29 @@ impl App {
             .install_agent(ui));
         on0!(on_uninstall_service, |app: &Rc<App>, ui: &AppWindow| app
             .uninstall_agent(ui));
-        on0!(on_make_pair_code, |app: &Rc<App>, ui: &AppWindow| app
-            .make_pair_code(ui));
         on0!(on_open_current_ip, |app: &Rc<App>, ui: &AppWindow| app
             .open_current_ip(ui));
         on0!(on_close_all, |app: &Rc<App>, ui: &AppWindow| app
             .close_all_leases(ui));
         on0!(on_refresh, |app: &Rc<App>, ui: &AppWindow| app
             .refresh_gate(ui));
+        on0!(on_unlink, |app: &Rc<App>, ui: &AppWindow| app.unlink(ui));
 
         {
             let app = self.clone();
             let ui_weak = ui.as_weak();
-            g.on_save_token(move |token| {
+            g.on_send_claim(move |code| {
                 if let Some(ui) = ui_weak.upgrade() {
-                    app.save_token(&ui, token.as_str());
+                    app.send_claim(&ui, code.as_str());
+                }
+            });
+        }
+        {
+            let app = self.clone();
+            let ui_weak = ui.as_weak();
+            g.on_send_claim(move |code| {
+                if let Some(ui) = ui_weak.upgrade() {
+                    app.send_claim(&ui, code.as_str());
                 }
             });
         }
@@ -103,29 +108,45 @@ impl App {
         g.set_service_running(running);
         g.set_service_summary(
             match (installed, running) {
-                (false, _) => "Chưa cài — cổng gác chưa canh được gì".to_string(),
+                (false, _) => "Chưa cài — cửa gác chưa canh được gì".to_string(),
                 (true, false) => "Đã cài nhưng chưa chạy".to_string(),
                 (true, true) => format!("{} · chạy cùng Windows", agent_service::DISPLAY),
             }
             .into(),
         );
 
-        // --- Bot ---
-        g.set_token_saved(!cfg.telegram_token.is_empty());
-        g.set_chat_count(cfg.telegram_chats.len() as i32);
-        let code_alive = cfg
-            .pair_code_until
-            .as_ref()
-            .is_some_and(|until| until.minutes_since(&now) > 0);
-        g.set_pair_code(if code_alive {
-            cfg.pair_code.clone().into()
-        } else {
-            "".into()
-        });
-
-        // --- Cổng gác ---
+        // --- Liên kết Telegram ---
         let status = gate::Status::load();
         let alive = status.alive(&now);
+
+        g.set_linked(status.linked);
+        g.set_linked_name(
+            if status.linked_name.is_empty() {
+                String::new()
+            } else {
+                format!("Đã liên kết với {}", status.linked_name)
+            }
+            .into(),
+        );
+        g.set_relay_bot(
+            if status.bot_name.is_empty() {
+                String::new()
+            } else {
+                format!("@{}", status.bot_name)
+            }
+            .into(),
+        );
+        g.set_claim_note(status.claim_note.clone().into());
+        // Đã bấm Liên kết mà dịch vụ nền chưa trả lời: chưa liên kết được,
+        // và cũng chưa có câu giải thích nào.
+        g.set_link_pending(
+            cfg.claim_request.is_some() && status.claim_note.is_empty() && !status.linked,
+        );
+        if status.linked {
+            g.set_claim_input("".into());
+        }
+
+        // --- Cửa gác ---
         g.set_enabled(cfg.gate_enabled);
         g.set_lease_minutes(cfg.lease_minutes() as i32);
 
@@ -155,11 +176,11 @@ impl App {
         // là chưa cấu hình xong.
         let warning = if cfg.gate_enabled && !alive {
             "Dịch vụ nền không phản hồi. Cổng có thể đang đóng mà không ai mở được — \
-             hãy kiểm tra dịch vụ, hoặc tắt cổng gác."
+             hãy kiểm tra dịch vụ, hoặc tắt cửa gác."
                 .to_string()
-        } else if cfg.gate_enabled && !status.telegram_ok && alive {
-            "Dịch vụ nền không gọi được Telegram. Chỉ còn vào được từ các IP trong \
-             danh sách luôn được phép."
+        } else if cfg.gate_enabled && !status.relay_ok && alive {
+            "Dịch vụ nền không gọi được máy chủ duyệt. Quá 10 phút thì cửa gác tự lùi về \
+             danh sách IP luôn được phép."
                 .to_string()
         } else if !status.last_error.is_empty() {
             status.last_error.clone()
@@ -183,7 +204,7 @@ impl App {
         if self.busy(ui) {
             return;
         }
-        // Gỡ dịch vụ khi cổng gác còn bật là bỏ máy lại với cổng đóng và
+        // Gỡ dịch vụ khi cửa gác còn bật là bỏ máy lại với cổng đóng và
         // không còn ai mở. Tắt gác trước, rồi mới gỡ.
         let mut cfg = MachineSettings::load();
         if cfg.gate_enabled {
@@ -202,71 +223,74 @@ impl App {
         });
     }
 
-    /// Lưu token bot, đã mã hoá.
-    fn save_token(&self, ui: &AppWindow, token: &str) {
-        let token = token.trim();
-        if token.is_empty() {
+    /// Gửi mã nhận máy người dùng vừa dán.
+    ///
+    /// Giao diện không gọi máy chủ: nó chỉ ghi mã và mốc "tôi vừa bấm" vào
+    /// cấu hình. Dịch vụ nền thấy mốc mới hơn mốc nó đã xử lý thì đi gọi.
+    /// Nhờ vậy chỉ một tiến trình giữ bí mật của máy, và tiến trình đó là
+    /// tiến trình chạy dưới SYSTEM.
+    fn send_claim(&self, ui: &AppWindow, code: &str) {
+        let code = code.trim();
+        if code.is_empty() {
             return;
         }
-
-        let outcome = match dpapi::protect(token) {
-            Ok(encrypted) => {
-                let mut cfg = MachineSettings::load();
-                cfg.telegram_token = encrypted;
-                match cfg.save() {
-                    Ok(()) => {
-                        ui.global::<Gate>().set_token_input("".into());
-                        Outcome::ok(
-                            Category::Security,
-                            "Lưu token bot Telegram: đã mã hoá và lưu theo máy",
-                        )
-                    }
-                    Err(e) => Outcome::fail(
-                        Category::Security,
-                        format!("Lưu token bot Telegram thất bại — {e}"),
-                    ),
-                }
-            }
-            Err(e) => Outcome::fail(
-                Category::Security,
-                format!("Lưu token bot Telegram thất bại — {e}"),
-            ),
-        };
-
-        self.finish(ui, outcome, Refresh::Gate);
-    }
-
-    /// Sinh mã ghép để người dùng gửi cho bot.
-    fn make_pair_code(&self, ui: &AppWindow) {
-        let now = LocalTime::now();
-        let code = pair_code(&now);
-
         let mut cfg = MachineSettings::load();
-        cfg.pair_code = code.clone();
-        cfg.pair_code_until = Some(now.plus_minutes(PAIR_MINUTES));
+        cfg.claim_code = code.to_string();
+        cfg.claim_request = Some(LocalTime::now());
 
         let outcome = match cfg.save() {
-            Ok(()) => Outcome::ok(
-                Category::Security,
-                format!("Tạo mã ghép Telegram: gửi /pair {code} cho bot trong {PAIR_MINUTES} phút"),
-            ),
-            Err(e) => Outcome::fail(Category::Security, format!("Tạo mã ghép thất bại — {e}")),
+            Ok(()) => {
+                let g = ui.global::<Gate>();
+                g.set_link_pending(true);
+                g.set_claim_note("".into());
+                Outcome::ok(
+                    Category::Security,
+                    "Gửi mã nhận máy: đang chờ máy chủ xác nhận",
+                )
+            }
+            Err(e) => Outcome::fail(Category::Security, format!("Gửi mã thất bại — {e}")),
         };
         self.finish(ui, outcome, Refresh::Gate);
     }
 
-    /// Bật/tắt cổng gác.
+    /// Huỷ liên kết với tài khoản Telegram.
+    ///
+    /// Tắt cửa gác trước khi huỷ: không còn ai duyệt mà cổng vẫn đóng thì
+    /// chính chủ bị khoá ngoài, và đây là thao tác người dùng chủ động làm
+    /// nên họ đang ngồi chờ kết quả.
+    fn unlink(&self, ui: &AppWindow) {
+        let mut cfg = MachineSettings::load();
+        let was_on = cfg.gate_enabled;
+        cfg.gate_enabled = false;
+        cfg.unlink_request = Some(LocalTime::now());
+
+        let saved = cfg.save();
+        let released = if was_on { gate::release() } else { Ok(()) };
+
+        let outcome = match (saved, released) {
+            (Ok(()), Ok(())) => Outcome::ok(
+                Category::Security,
+                "Huỷ liên kết Telegram: đã tắt cửa gác và trả tường lửa về danh sách tĩnh",
+            ),
+            (Err(e), _) | (_, Err(e)) => {
+                Outcome::fail(Category::Security, format!("Huỷ liên kết thất bại — {e}"))
+            }
+        };
+        self.finish(ui, outcome, Refresh::Gate);
+    }
+
+    /// Bật/tắt cửa gác.
     fn toggle_gate(&self, ui: &AppWindow, enable: bool) {
         let mut cfg = MachineSettings::load();
 
         if enable {
-            // Bật mà chưa ghép bot là tự khoá mình ra ngoài ngay lập tức.
-            if cfg.telegram_chats.is_empty() {
+            // Bật mà chưa liên kết với ai là tự khoá mình ra ngoài ngay lập tức.
+            if !gate::Status::load().linked {
                 self.finish(
                     ui,
                     Outcome::fail(
                         Category::Security,
-                        "Bật cổng gác thất bại — chưa ghép máy với Telegram nào",
+                        "Bật cửa gác thất bại — chưa liên kết máy với Telegram nào",
                     ),
                     Refresh::Gate,
                 );
@@ -302,9 +326,9 @@ impl App {
             let outcome = match cfg.save() {
                 Ok(()) => Outcome::ok(
                     Category::Security,
-                    format!("Bật cổng gác RDP: cổng đóng, duyệt từng lần qua Telegram{note}"),
+                    format!("Bật cửa gác RDP: cổng đóng, duyệt từng lần qua Telegram{note}"),
                 ),
-                Err(e) => Outcome::fail(Category::Security, format!("Bật cổng gác thất bại — {e}")),
+                Err(e) => Outcome::fail(Category::Security, format!("Bật cửa gác thất bại — {e}")),
             };
             self.finish(ui, outcome, Refresh::Gate);
             return;
@@ -319,10 +343,10 @@ impl App {
         let outcome = match (saved, released) {
             (Ok(()), Ok(())) => Outcome::ok(
                 Category::Security,
-                "Tắt cổng gác RDP: tường lửa trả về cho tab Bảo mật",
+                "Tắt cửa gác RDP: tường lửa trả về cho tab Bảo mật",
             ),
             (Err(e), _) | (_, Err(e)) => {
-                Outcome::fail(Category::Security, format!("Tắt cổng gác thất bại — {e}"))
+                Outcome::fail(Category::Security, format!("Tắt cửa gác thất bại — {e}"))
             }
         };
         self.finish(ui, outcome, Refresh::Gate);
@@ -356,23 +380,4 @@ impl App {
         );
         self.finish(ui, outcome, Refresh::Gate);
     }
-}
-
-/// Mã ghép sáu chữ số.
-///
-/// Không cần bộ sinh số ngẫu nhiên mạnh: mã chỉ sống 10 phút, chỉ dùng được
-/// một lần, và kẻ đoán mã phải đoán trúng trong lúc nó còn hiệu lực. Trộn
-/// đồng hồ nano với địa chỉ một ô nhớ là đủ để hai lần bấm không ra cùng
-/// một mã.
-fn pair_code(now: &LocalTime) -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos() as u64)
-        .unwrap_or(0);
-    let local = &nanos as *const u64 as u64;
-    let mixed = nanos
-        .wrapping_mul(2_654_435_761)
-        .wrapping_add(local)
-        .wrapping_add(now.total_minutes() as u64);
-    format!("{:06}", mixed % 1_000_000)
 }

@@ -10,7 +10,7 @@ use crate::{AppWindow, BlockedIpRow, LoginRow, Security, Shell};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::rc::Rc;
 use vpsm_core::audit::Category;
-use vpsm_core::ops::{eventlog, ipscope, lockout, security, Outcome};
+use vpsm_core::ops::{eventlog, ipscope, security, Outcome};
 use vpsm_core::settings::Settings;
 
 /// Số bản ghi đăng nhập hiển thị.
@@ -68,12 +68,6 @@ impl App {
                 app.unblock_ip(ui, v.as_str())
             }
         );
-        on!(on_toggle_lockout, |app: &Rc<App>,
-                                ui: &AppWindow,
-                                v: bool| {
-            app.toggle_lockout(ui, v)
-        });
-
         on!(
             on_toggle_auto_block,
             |app: &Rc<App>, ui: &AppWindow, v: bool| { app.toggle_auto_block(ui, v) }
@@ -138,17 +132,6 @@ impl App {
 
         g.set_scope_active(ipscope::is_active());
         g.set_scope_summary(ipscope::summary().into());
-
-        match lockout::get() {
-            Ok(l) => {
-                g.set_lockout_summary(l.summary().into());
-                g.set_lockout_enabled(l.enabled());
-            }
-            Err(e) => {
-                g.set_lockout_summary(e.to_string().into());
-                g.set_lockout_enabled(false);
-            }
-        }
 
         let blocked: Vec<BlockedIpRow> = self
             .blocklist
@@ -355,26 +338,6 @@ impl App {
                 "Mở cổng RDP cho mọi IP",
                 ipscope::clear(),
             )
-        });
-    }
-
-    fn toggle_lockout(&self, ui: &AppWindow, enable: bool) {
-        if self.busy(ui) {
-            return;
-        }
-        self.begin(ui, "lockout", "Đang đặt chính sách khóa tài khoản…");
-        self.spawn(Refresh::Security, move || {
-            let label = if enable {
-                "Bật tự khóa tài khoản"
-            } else {
-                "Tắt tự khóa tài khoản"
-            };
-            let result = if enable {
-                lockout::enable_default()
-            } else {
-                lockout::disable()
-            };
-            Outcome::from_result(Category::Security, label, result)
         });
     }
 
