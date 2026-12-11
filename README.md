@@ -50,13 +50,48 @@ tài khoản, firewall) nằm ở nơi có thể kiểm thử mà không cần b
 ```bash
 cargo run  -p vpsm-ui              # chạy thử (quyền người dùng thường)
 cargo build -p vpsm-ui --release   # bản phát hành (yêu cầu Administrator)
+cargo test -p vpsm-core            # kiểm thử lớp lõi
 cargo run  -p vpsm-core --example probe   # kiểm chứng các lệnh gọi Win32
+cargo run  -p vpsm-core --example ops     # kiểm chứng các thao tác hệ thống
 ```
+
+`--example ops` mặc định chỉ chạy những thao tác không mất dữ liệu. Dọn temp
+và đồng bộ giờ phải gọi tên rõ ràng (`-- --clean-temp`, `-- --sync-time`);
+khởi động lại không có cờ nào vì chỉ được phép đi qua giao diện, nơi người
+dùng đã xác nhận.
 
 Bản debug chạy ở mức `asInvoker` để không bật UAC mỗi lần build thử; chỉ bản
 release mới nhúng `requireAdministrator`.
 
+## Thao tác đã nối
+
+| Thao tác | Cách làm | Cần Administrator |
+|---|---|---|
+| Tối ưu RAM | `EmptyWorkingSet` trên mọi tiến trình mở được | không, nhưng có quyền thì thu hồi được nhiều hơn |
+| Dọn temp | Xóa tệp trong `%TEMP%` và `%SystemRoot%\Temp` | không, trừ thư mục của Windows |
+| Tối ưu CPU | `PowerSetActiveScheme` sang sơ đồ Hiệu năng cao | có |
+| Đồng bộ giờ | Bật dịch vụ `W32Time` rồi `w32tm /resync` | có |
+| Khởi động lại | `InitiateSystemShutdownExW`, chờ 15 giây | có |
+| Task Manager | Mở `taskmgr.exe` | không |
+
+Vài quyết định đáng nói:
+
+- **Đo lượng RAM giải phóng bằng RAM khả dụng của toàn máy.** Bản cũ đo heap
+  .NET của chính nó rồi báo đó là "RAM đã tiết kiệm" — con số không liên quan
+  gì tới thực tế.
+- **Dọn temp từ chối thư mục không mang tên `Temp`/`tmp` và không đi qua
+  reparse point.** `%TEMP%` bị đặt sai, hoặc một junction đặt trong thư mục
+  tạm trỏ về `C:\Windows`, sẽ biến thao tác dọn dẹp thành lệnh phá hoại.
+  Tệp vừa thay đổi trong một giờ qua được giữ lại vì có thể đang được dùng.
+- **Khởi động lại phải xác nhận và vẫn chờ 15 giây.** Phiên RDP của người
+  dùng đứt ngay khi lệnh chạy, nên một cú nhấp nhầm là quá đắt.
+- **Thao tác chậm chạy trên luồng nền**, trả kết quả qua kênh về luồng giao
+  diện. Luồng nền không chạm vào bất cứ đối tượng Slint nào.
+
+Mọi kết quả — thành công hay thất bại, kèm nguyên nhân thật — đều đi vào nhật
+ký kiểm toán và hiện ngay trên giao diện.
+
 ## Trạng thái
 
-Giai đoạn 1 — khung ứng dụng và tab Tổng quan. Các thao tác hệ thống đang được
-nối dần; nút nào chưa nối sẽ báo rõ trên thanh trạng thái thay vì im lặng.
+Tab Tổng quan đã hoàn chỉnh. Các tab Tối ưu, Bảo mật & RDP, Tiện ích và hai
+tab NRO hiện mới có mục trên thanh bên, chưa có nội dung riêng.
