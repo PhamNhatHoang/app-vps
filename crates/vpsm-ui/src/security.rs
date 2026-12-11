@@ -6,7 +6,7 @@
 
 use crate::job::Refresh;
 use crate::state::{App, PendingJob};
-use crate::{AppWindow, BlockedIpRow, LoginRow, Security};
+use crate::{AppWindow, BlockedIpRow, LoginRow, Security, Shell};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::rc::Rc;
 use vpsm_core::audit::Category;
@@ -298,8 +298,12 @@ impl App {
     }
 
     /// Từ chối một thao tác vì dữ liệu nhập sai, không khóa giao diện.
+    ///
+    /// Không ghi vào nhật ký kiểm toán: gõ nhầm một ký tự không phải sự kiện
+    /// bảo mật, và nhật ký đầy lỗi chính tả thì không còn đọc được nữa.
+    /// `login.rs` từ chối theo đúng cách này.
     fn reject(&self, ui: &AppWindow, label: &str, reason: &str) {
-        let outcome = Outcome::fail(Category::Security, format!("{label} thất bại — {reason}"));
-        self.finish(ui, outcome, Refresh::None);
+        ui.global::<Shell>()
+            .set_status_text(format!("{label} thất bại — {reason}.").into());
     }
 }
