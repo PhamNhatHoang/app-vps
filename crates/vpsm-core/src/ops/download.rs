@@ -14,10 +14,10 @@
 //! - **Có giới hạn dung lượng.** Một máy chủ trả về luồng vô tận sẽ không
 //!   làm đầy ổ đĩa.
 
-use crate::catalog;
+use crate::catalog::{self, Section};
 use crate::error::{CoreError, Result};
 use crate::fsx;
-use crate::proc;
+use crate::{paths, proc};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,13 +52,25 @@ fn install_crypto_provider() {
     });
 }
 
-/// Thư mục lưu tệp tải về: `%UserProfile%\Downloads\VPS Manager`.
+/// Thư mục lưu phần mềm tải về: `%UserProfile%\Downloads\VPS Manager`.
 ///
-/// Không ghi ra Desktop như bản cũ: Desktop là nơi người dùng nhìn thấy mọi
-/// lúc, và một tệp tải dở nằm đó trông như một tệp đã xong.
+/// Trình cài đặt không ghi ra Desktop: tệp tải dở nằm trên Desktop trông
+/// như một tệp đã xong, và người dùng bấm vào nó.
 pub fn download_dir() -> PathBuf {
     let home = std::env::var("UserProfile").unwrap_or_else(|_| ".".to_string());
     PathBuf::from(home).join("Downloads").join("VPS Manager")
+}
+
+/// Nơi một mục đi tới, tùy theo nhóm của nó.
+///
+/// Công cụ NRO là thứ người dùng mở ra dùng ngay sau khi tải, nên chúng ra
+/// thẳng Desktop. Phần mềm ở tab Tiện ích thì chỉ cần cài một lần rồi quên,
+/// nên nằm trong Downloads cho gọn.
+pub fn dest_dir(section: Section) -> PathBuf {
+    match section {
+        Section::Utility => download_dir(),
+        Section::Teamobi | Section::Bang => paths::desktop_dir(),
+    }
 }
 
 /// Tiến trình tải, báo về cho lớp giao diện.
@@ -173,7 +185,7 @@ pub fn fetch(
     catalog::validate_url(&item.url)?;
     install_crypto_provider();
 
-    let dir = download_dir();
+    let dir = dest_dir(item.section);
     std::fs::create_dir_all(&dir)?;
 
     let name = safe_file_name(&item.url, &item.id);
@@ -246,6 +258,14 @@ pub fn fetch(
     fsx::rename_atomic(&temp, &target)?;
 
     let (extracted_to, extract_note) = try_extract(&target, &dir);
+
+    // Giải nén xong thì kho nén không còn việc gì để làm, và nó đang nằm
+    // trên Desktop của người dùng. Chỉ xóa khi đã giải nén THÀNH CÔNG: thất
+    // bại mà xóa luôn thì người dùng mất cả tệp vừa tải lẫn đường thử lại
+    // bằng tay.
+    if extracted_to.is_some() {
+        let _ = std::fs::remove_file(&target);
+    }
 
     Ok(Downloaded {
         path: target,
@@ -344,9 +364,74 @@ fn find_extractor() -> Option<Extractor> {
     None
 }
 
-/// Mở thư mục tải về trong Explorer.
-pub fn open_download_dir() -> Result<String> {
-    let dir = download_dir();
+/// Cách chạy một tệp đã tải về.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Installer {
+    /// Tệp `.exe` tự chạy.
+    Executable,
+    /// Gói `.msi`, phải qua `msiexec`.
+    Package,
+}
+
+/// Tệp này có phải trình cài đặt chạy được không.
+///
+/// Chỉ nhận đúng hai đuôi. Mọi thứ khác — kho nén, tài liệu, tệp dữ liệu —
+/// không có nút chạy, vì một nút "Cài đặt" mở ra thứ không phải trình cài
+/// đặt là cách nhanh nhất để người dùng mất lòng tin vào cả chương trình.
+pub fn installer_kind(path: &Path) -> Option<Installer> {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())?
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "exe" => Some(Installer::Executable),
+        "msi" => Some(Installer::Package),
+        _ => None,
+    }
+}
+
+/// Chạy trình cài đặt đã tải về.
+///
+/// **Chỉ gọi khi người dùng bấm.** Chương trình không bao giờ tự chạy tệp
+/// vừa tải: tải về là một việc, chạy một tệp thực thi bằng quyền của người
+/// dùng là một việc khác, và người dùng phải được quyết định việc thứ hai.
+///
+/// Trình cài đặt chạy rời (không chờ) và hiện cửa sổ của nó, vì nó sẽ hỏi
+/// người dùng — chặn giao diện để đợi một hộp thoại của chương trình khác
+/// chỉ làm cả hai cùng đứng hình.
+pub fn run_installer(path: &Path) -> Result<String> {
+    let kind =
+        installer_kind(path).ok_or_else(|| CoreError::other("tệp này không phải trình cài đặt"))?;
+
+    if !path.is_file() {
+        return Err(CoreError::other(format!(
+            "không còn tệp {} — hãy tải lại",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        )));
+    }
+
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+
+    match kind {
+        Installer::Executable => proc::spawn(path, &[])?,
+        // `msiexec` nhận đường dẫn dạng tham số rời nên không có chỗ cho
+        // chuỗi lệnh ghép.
+        Installer::Package => {
+            proc::spawn_system32("msiexec.exe", &["/i", &path.to_string_lossy()])?
+        }
+    }
+
+    Ok(format!("mở trình cài đặt {name}"))
+}
+
+/// Mở thư mục tải về của một nhóm trong Explorer.
+pub fn open_dest_dir(section: Section) -> Result<String> {
+    let dir = dest_dir(section);
     std::fs::create_dir_all(&dir)?;
     proc::spawn_system32("explorer.exe", &[&dir.to_string_lossy()])?;
     Ok(format!("mở {}", dir.display()))
@@ -390,6 +475,46 @@ mod tests {
         assert_eq!(size(40 * 1024), "40 KB");
         assert_eq!(size(3 * 1024 * 1024), "3.0 MB");
         assert_eq!(size(2 * 1024 * 1024 * 1024), "2.0 GB");
+    }
+
+    #[test]
+    fn chi_nhan_dung_hai_duoi_lam_trinh_cai_dat() {
+        assert_eq!(
+            installer_kind(Path::new(r"C:\a\setup.exe")),
+            Some(Installer::Executable)
+        );
+        assert_eq!(
+            installer_kind(Path::new(r"C:\a\SETUP.EXE")),
+            Some(Installer::Executable),
+            "đuôi tệp trên Windows không phân biệt hoa thường"
+        );
+        assert_eq!(
+            installer_kind(Path::new(r"C:\a\pack.msi")),
+            Some(Installer::Package)
+        );
+
+        // Kho nén và tệp không có đuôi không được có nút chạy.
+        assert_eq!(installer_kind(Path::new(r"C:\a\tool.rar")), None);
+        assert_eq!(installer_kind(Path::new(r"C:\a\tool.zip")), None);
+        assert_eq!(installer_kind(Path::new(r"C:\a\doc.pdf")), None);
+        assert_eq!(installer_kind(Path::new(r"C:\a\khongcoduoi")), None);
+    }
+
+    #[test]
+    fn tu_choi_chay_tep_khong_phai_trinh_cai_dat() {
+        let err = run_installer(Path::new(r"C:\a\tool.rar")).unwrap_err();
+        assert!(err.to_string().contains("không phải trình cài đặt"));
+    }
+
+    #[test]
+    fn nro_va_tien_ich_di_hai_noi_khac_nhau() {
+        let utility = dest_dir(Section::Utility);
+        let teamobi = dest_dir(Section::Teamobi);
+        let bang = dest_dir(Section::Bang);
+
+        assert_ne!(utility, teamobi, "phần mềm và công cụ NRO không chung chỗ");
+        assert_eq!(teamobi, bang, "hai tab NRO cùng ra Desktop");
+        assert!(utility.ends_with("VPS Manager"), "{}", utility.display());
     }
 
     #[test]

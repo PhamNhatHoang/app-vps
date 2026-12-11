@@ -57,6 +57,19 @@ pub fn run(path: &std::path::Path, args: &[&str]) -> Result<String> {
     }
 }
 
+/// Mở một chương trình ở đường dẫn tuyệt đối rồi trả quyền điều khiển ngay.
+///
+/// Không đặt `CREATE_NO_WINDOW`: dùng cho trình cài đặt, thứ phải hiện cửa
+/// sổ của nó ra để hỏi người dùng.
+pub fn spawn(path: &std::path::Path, args: &[&str]) -> Result<()> {
+    Command::new(path)
+        .args(args)
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| CoreError::other(format!("Không mở được {}: {e}", path.display())))?;
+    Ok(())
+}
+
 /// Mở một chương trình trong System32 rồi trả quyền điều khiển ngay.
 pub fn spawn_system32(exe: &str, args: &[&str]) -> Result<()> {
     let path = system32(exe);

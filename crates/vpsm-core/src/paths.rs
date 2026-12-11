@@ -21,6 +21,29 @@ pub fn user_data_dir() -> PathBuf {
     PathBuf::from(base).join(VENDOR).join(APP)
 }
 
+/// Thư mục Desktop của người dùng hiện tại.
+///
+/// Hỏi Windows chứ không ghép `%UserProfile%\Desktop`: khi OneDrive đang
+/// đồng bộ Desktop, thư mục thật nằm ở `%UserProfile%\OneDrive\Desktop` và
+/// đường ghép tay sẽ tạo ra một thư mục thứ hai mà người dùng không nhìn
+/// thấy trên màn hình của mình.
+pub fn desktop_dir() -> PathBuf {
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+
+    let path = unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None) };
+    if let Ok(pwstr) = path {
+        let text = unsafe { pwstr.to_string() }.unwrap_or_default();
+        // Chuỗi do Windows cấp phát; phải trả lại bằng hàm của nó.
+        unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(pwstr.0 as *const _)) };
+        if !text.is_empty() {
+            return PathBuf::from(text);
+        }
+    }
+
+    let home = std::env::var("UserProfile").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join("Desktop")
+}
+
 /// `%ProgramData%\CloudSun\VPSManager`
 pub fn machine_data_dir() -> PathBuf {
     let base = std::env::var("ProgramData").unwrap_or_else(|_| ".".to_string());

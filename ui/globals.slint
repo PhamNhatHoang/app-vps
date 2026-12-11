@@ -64,6 +64,8 @@ export struct ToolRow {
     // 0.0 .. 1.0, chỉ dùng khi đang tải.
     progress: float,
     busy: bool,
+    // Đã tải xong một trình cài đặt chạy được, đang chờ người dùng bấm.
+    installable: bool,
 }
 
 // Trạng thái chung của cửa sổ.
@@ -173,5 +175,7 @@ export global Tools {
     in property <string> download-dir;
 
     callback download(string);
+    // Chạy trình cài đặt đã tải về. Chỉ chạy khi người dùng bấm.
+    callback install(string);
     callback open-folder();
 }

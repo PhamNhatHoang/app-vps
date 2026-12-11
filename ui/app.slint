@@ -244,20 +244,22 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
                     rows: Tools.utilities;
                     title: "Phần mềm thường dùng";
-                    subtitle: "Tải thẳng từ trang chủ nhà phát hành, qua HTTPS có xác thực chứng chỉ.";
+                    subtitle: "Tải thẳng từ trang chủ nhà phát hành, qua HTTPS có xác thực chứng chỉ. Tải xong bấm Cài đặt để chạy trình cài đặt.";
                 }
                 if root.active-page == 5: ToolsPage {
                     vertical-stretch: 1;
                     rows: Tools.teamobi;
+                    show-location: false;
                     title: "Công cụ NRO Teamobi";
-                    subtitle: "Tệp nén sẽ tự giải nén nếu máy đã có 7-Zip hoặc WinRAR.";
+                    subtitle: "Công cụ được giải nén thẳng ra Desktop. Cần máy đã cài 7-Zip hoặc WinRAR.";
                     empty-text: "Danh mục chưa có mục nào cho máy chủ này.";
                 }
                 if root.active-page == 6: ToolsPage {
                     vertical-stretch: 1;
                     rows: Tools.bang;
+                    show-location: false;
                     title: "Công cụ NRO Băng";
-                    subtitle: "Tệp nén sẽ tự giải nén nếu máy đã có 7-Zip hoặc WinRAR.";
+                    subtitle: "Công cụ được giải nén thẳng ra Desktop. Cần máy đã cài 7-Zip hoặc WinRAR.";
                     empty-text: "Danh mục chưa có mục nào cho máy chủ này. Thêm mục có section \"Bang\" vào catalog.json để chúng hiện ở đây.";
                 }
             }

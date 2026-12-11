@@ -13,6 +13,12 @@ export component ToolsPage inherits VerticalLayout {
     in property <string> title;
     in property <string> subtitle;
     in property <string> empty-text: "Chưa có mục nào trong danh mục.";
+    // Hiện dòng "Lưu vào: …" và nút mở thư mục.
+    //
+    // Tab NRO không cần: công cụ được giải nén thẳng ra Desktop, nên chỗ
+    // lưu đã nằm ngay trước mắt người dùng và một dòng nhắc lại điều đó
+    // chỉ chiếm chỗ.
+    in property <bool> show-location: true;
 
     spacing: Theme.gap;
 
@@ -85,22 +91,43 @@ export component ToolsPage inherits VerticalLayout {
                         }
                     }
 
+                    // Khi đã tải xong một trình cài đặt, nút chính đổi thành
+                    // "Cài đặt" và nút tải lùi xuống hàng phụ. Chương trình
+                    // KHÔNG tự chạy tệp vừa tải: tải về là một việc, chạy một
+                    // tệp thực thi là việc khác, và người dùng quyết định
+                    // việc thứ hai.
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 0;
-                        Button {
-                            label: row.busy ? row.status : "Tải về";
-                            kind: row.busy ? "ghost" : "primary";
-                            min-w: row.busy ? 132px : 76px;
-                            enabled: !row.busy && Shell.busy-action == "";
-                            clicked => { Tools.download(row.id); }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            if row.installable && !row.busy: Button {
+                                label: "Tải lại";
+                                enabled: Shell.busy-action == "";
+                                clicked => { Tools.download(row.id); }
+                            }
+                            Button {
+                                label: row.busy
+                                    ? row.status
+                                    : (row.installable ? "Cài đặt" : "Tải về");
+                                kind: row.busy ? "ghost" : "primary";
+                                min-w: row.busy ? 132px : 76px;
+                                enabled: !row.busy && Shell.busy-action == "";
+                                clicked => {
+                                    if (row.installable) {
+                                        Tools.install(row.id);
+                                    } else {
+                                        Tools.download(row.id);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        HorizontalLayout {
+        if root.show-location: HorizontalLayout {
             vertical-stretch: 0;
             spacing: 8px;
             VerticalLayout {

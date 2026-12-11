@@ -36,6 +36,14 @@ pub enum Msg {
         label: String,
         ratio: f32,
     },
+    /// Một mục vừa tải xong và tệp của nó là trình cài đặt chạy được.
+    ///
+    /// Gửi riêng khỏi `Done` vì `Outcome` chỉ mang câu chữ; đường dẫn phải đi
+    /// tới luồng giao diện nguyên vẹn để nút "Cài đặt" biết chạy cái gì.
+    Installable {
+        tool_id: String,
+        path: std::path::PathBuf,
+    },
 }
 
 /// Gửi tin và đánh thức luồng giao diện.

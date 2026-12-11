@@ -188,15 +188,42 @@ binary), nên thêm/sửa một mục không phải build lại. Mục nào khô
 sẽ bị loại ngay khi nạp — một mục không bao giờ tải được thì không nên xuất
 hiện trên giao diện.
 
-Tệp tải về đi vào `%UserProfile%\Downloads\VPS Manager`, tải vào tệp `.part`
-rồi mới đổi tên nguyên khối. Tên tệp lấy từ danh mục chứ không lấy từ header
-của máy chủ: tin vào `Content-Disposition` là để máy chủ chọn đường ghi tệp
-trên máy mình.
+Mỗi nhóm đi một nơi, theo cách người dùng sẽ dùng nó:
+
+| Tab | Nơi tải về | Sau khi tải |
+|---|---|---|
+| Tiện ích | `%UserProfile%\Downloads\VPS Manager` | Nút đổi thành **Cài đặt** |
+| NRO Teamobi / NRO Băng | Desktop | Giải nén ra Desktop, xóa kho nén |
+
+Công cụ NRO là thứ mở ra dùng ngay nên ra thẳng Desktop; phần mềm ở tab Tiện
+ích chỉ cài một lần rồi quên nên nằm trong Downloads cho gọn. Hai tab NRO
+không có dòng "Lưu vào…" vì chỗ lưu đã nằm ngay trước mắt người dùng.
+
+Kho nén chỉ bị xóa khi đã giải nén **thành công**. Thất bại mà xóa luôn thì
+người dùng mất cả tệp vừa tải lẫn đường thử lại bằng tay.
+
+**Chương trình không bao giờ tự chạy tệp vừa tải.** Tải về là một việc, chạy
+một tệp thực thi bằng quyền của người dùng là một việc khác, và người dùng
+phải được quyết định việc thứ hai. Sau khi tải xong, nút ở tab Tiện ích đổi
+thành "Cài đặt" (kèm "Tải lại" bên cạnh) và chỉ chạy khi được bấm. Chỉ `.exe`
+và `.msi` có nút đó; `.msi` chạy qua `msiexec /i`. Một nút "Cài đặt" mở ra thứ
+không phải trình cài đặt là cách nhanh nhất để người dùng mất lòng tin vào cả
+chương trình. Tải lại cũng gỡ nút "Cài đặt" của lần trước ngay lập tức: một
+nút trỏ vào tệp của lần tải cũ là cách lặng lẽ nhất để cài nhầm phiên bản.
+
+Tải vào tệp `.part` rồi mới đổi tên nguyên khối. Tên tệp lấy từ danh mục chứ
+không lấy từ header của máy chủ: tin vào `Content-Disposition` là để máy chủ
+chọn đường ghi tệp trên máy mình.
 
 Tệp `.rar`/`.zip`/`.7z` được giải nén nếu máy có sẵn 7-Zip hoặc WinRAR. Rust
 chưa có thư viện giải nén RAR dùng được về mặt giấy phép, nên khi không có
 công cụ, chương trình nói thẳng thay vì để lại một tệp người dùng không mở
 được.
+
+Đường dẫn Desktop hỏi Windows (`SHGetKnownFolderPath`) chứ không ghép
+`%UserProfile%\Desktop`: khi OneDrive đang đồng bộ Desktop, thư mục thật nằm ở
+chỗ khác và đường ghép tay sẽ tạo một thư mục thứ hai mà người dùng không
+nhìn thấy trên màn hình của mình.
 
 ## Trạng thái
 

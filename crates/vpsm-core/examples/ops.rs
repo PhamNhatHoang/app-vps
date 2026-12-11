@@ -44,6 +44,16 @@ fn main() {
         println!("  {}", root.display());
     }
 
+    println!("\n== NƠI TẢI VỀ ==");
+    println!(
+        "  Tiện ích      : {}",
+        ops::download::dest_dir(vpsm_core::catalog::Section::Utility).display()
+    );
+    println!(
+        "  Công cụ NRO   : {}",
+        ops::download::dest_dir(vpsm_core::catalog::Section::Teamobi).display()
+    );
+
     println!("\n== TỐI ƯU RAM ==");
     match ops::ram::trim_all() {
         Ok(report) => println!("  {}", report.summary()),

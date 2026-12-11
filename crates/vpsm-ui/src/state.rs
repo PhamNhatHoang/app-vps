@@ -54,6 +54,8 @@ pub struct App {
     pub activities_dirty: Cell<bool>,
     /// Ba danh sách tải: tiện ích, NRO Teamobi, NRO Băng.
     pub tool_models: RefCell<Vec<Rc<VecModel<ToolRow>>>>,
+    /// Trình cài đặt đã tải về, theo id mục. Nút "Cài đặt" chạy đúng tệp này.
+    pub installers: RefCell<std::collections::HashMap<String, std::path::PathBuf>>,
 
     /// Luồng nền gửi kết quả về đây; luồng giao diện lấy ra khi được đánh
     /// thức, và một lần nữa ở mỗi nhịp đồng hồ cho chắc.
@@ -106,6 +108,7 @@ impl App {
             activities: RefCell::new(None),
             activities_dirty: Cell::new(true),
             tool_models: RefCell::new(Vec::new()),
+            installers: RefCell::new(std::collections::HashMap::new()),
             tx,
             rx,
             weak: RefCell::new(None),
@@ -449,6 +452,7 @@ impl App {
                     label,
                     ratio,
                 } => self.set_tool_status(ui, &tool_id, &label, true, ratio),
+                Msg::Installable { tool_id, path } => self.set_tool_installer(ui, &tool_id, path),
             }
         }
 
