@@ -1,0 +1,310 @@
+import { Theme } from "../theme.slint";
+import { Shell, Metrics, InfoRow, ActivityItem } from "../globals.slint";
+import { MetricCard } from "../components/metric-card.slint";
+import { ActionButton } from "../components/action-button.slint";
+import { ListView } from "std-widgets.slint";
+
+// Tab "Tổng quan".
+//
+// Nội dung giữ nguyên như trước khi tách trang; thay đổi duy nhất là lấy dữ
+// liệu từ global `Metrics` thay vì từ thuộc tính của cửa sổ, nên tệp này đọc
+// độc lập được.
+export component OverviewPage inherits VerticalLayout {
+    spacing: Theme.gap;
+
+    // --- Ba thẻ số liệu ---
+    HorizontalLayout {
+        spacing: Theme.gap;
+        vertical-stretch: 0;
+        MetricCard {
+            horizontal-stretch: 1;
+            label: "CPU";
+            value: Metrics.cpu-value;
+            caption: "Tải hiện tại";
+            progress: Metrics.cpu-ratio;
+            accent: Theme.primary;
+        }
+        MetricCard {
+            horizontal-stretch: 1;
+            label: "RAM";
+            value: Metrics.ram-value;
+            caption: Metrics.ram-caption;
+            progress: Metrics.ram-ratio;
+            accent: Metrics.ram-high ? Theme.red : Theme.primary;
+            badge: Metrics.ram-high ? "Cao" : "";
+        }
+        MetricCard {
+            horizontal-stretch: 1;
+            label: Metrics.disk-label;
+            value: Metrics.disk-value;
+            caption: Metrics.disk-caption;
+            progress: Metrics.disk-ratio;
+            accent: Theme.teal;
+        }
+    }
+
+    // --- Thao tác nhanh | Server ---
+    HorizontalLayout {
+        spacing: Theme.gap;
+        vertical-stretch: 0;
+
+        Rectangle {
+            horizontal-stretch: 3;
+            background: Theme.card-bg;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: Theme.pad;
+                spacing: 8px;
+
+                Text {
+                    text: "Thao tác nhanh";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+
+                GridLayout {
+                    spacing: 7px;
+                    vertical-stretch: 0;
+                    Row {
+                        ActionButton {
+                            label: "Tối ưu RAM";
+                            icon: "memory";
+                            accent: Theme.primary;
+                            busy: Shell.busy-action != "";
+                            clicked => { Metrics.action("optimize-ram"); }
+                        }
+                        ActionButton {
+                            label: "Tối ưu CPU";
+                            icon: "cpu";
+                            accent: Theme.purple;
+                            busy: Shell.busy-action != "";
+                            clicked => { Metrics.action("optimize-cpu"); }
+                        }
+                    }
+                    Row {
+                        ActionButton {
+                            label: "Dọn temp";
+                            icon: "trash";
+                            accent: Theme.teal;
+                            busy: Shell.busy-action != "";
+                            clicked => { Metrics.action("clean-temp"); }
+                        }
+                        ActionButton {
+                            label: "Task Manager";
+                            icon: "activity";
+                            accent: Theme.primary;
+                            busy: Shell.busy-action != "";
+                            clicked => { Metrics.action("task-manager"); }
+                        }
+                    }
+                    Row {
+                        ActionButton {
+                            label: "Đồng bộ giờ";
+                            icon: "clock";
+                            accent: Theme.orange;
+                            busy: Shell.busy-action != "";
+                            clicked => { Metrics.action("sync-time"); }
+                        }
+                        ActionButton {
+                            label: "Khởi động lại";
+                            icon: "power";
+                            accent: Theme.red;
+                            danger: true;
+                            busy: Shell.busy-action != "";
+                            clicked => { Metrics.action("restart"); }
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 0px;
+                        Text {
+                            text: "Tự dọn RAM";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: "Giải phóng RAM định kỳ";
+                            font-size: 10px;
+                            color: Theme.text-faint;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 112px;
+                            height: 29px;
+                            border-radius: Theme.radius-sm;
+                            border-width: 1px;
+                            border-color: interval-touch.has-hover ? Theme.primary : Theme.border;
+                            background: Theme.card-bg;
+
+                            interval-touch := TouchArea {
+                                clicked => {
+                                    Metrics.ram-interval-index =
+                                        Math.mod(Metrics.ram-interval-index + 1,
+                                                 Metrics.ram-intervals.length);
+                                    Metrics.ram-interval-changed(Metrics.ram-interval-index);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                Text {
+                                    text: Metrics.ram-intervals[Metrics.ram-interval-index];
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text {
+                                    text: "⌄";
+                                    font-size: 12px;
+                                    color: Theme.text-faint;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 2;
+            background: Theme.card-bg;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: Theme.pad;
+                spacing: 6px;
+
+                Text {
+                    text: "Server";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+
+                for row in Metrics.server-rows: VerticalLayout {
+                    spacing: 4px;
+                    HorizontalLayout {
+                        Text {
+                            text: row.key;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                        }
+                        Rectangle { horizontal-stretch: 1; min-width: 8px; }
+                        Text {
+                            text: row.value;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.border; }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+
+    // --- Hoạt động gần đây: chiếm phần còn lại và tự cuộn ---
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 96px;
+        background: Theme.card-bg;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: Theme.pad;
+            spacing: 6px;
+
+            Text {
+                text: "Hoạt động gần đây";
+                font-size: 13px;
+                font-weight: 700;
+                color: Theme.text;
+                vertical-stretch: 0;
+            }
+
+            if Metrics.activities.length == 0: Text {
+                text: "Chưa có hoạt động nào được ghi nhận.";
+                font-size: 11px;
+                color: Theme.text-faint;
+            }
+
+            // ListView thay vì ScrollView: chỉ dựng các dòng đang
+            // hiển thị, nên nhật ký 300 mục vẫn không tốn thêm bộ nhớ.
+            ListView {
+                vertical-stretch: 1;
+                for item in Metrics.activities: Rectangle {
+                    height: 25px;
+                    background: row-touch.has-hover ? Theme.hover : transparent;
+                    border-radius: 5px;
+
+                    row-touch := TouchArea { }
+
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 6px; height: 6px;
+                                border-radius: 3px;
+                                background: item.color;
+                            }
+                        }
+                        Text {
+                            text: item.message;
+                            font-size: 11px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle { horizontal-stretch: 1; min-width: 14px; }
+                        Text {
+                            text: item.category;
+                            font-size: 10px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            width: 36px;
+                            text: item.time;
+                            font-size: 10px;
+                            color: Theme.text-faint;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

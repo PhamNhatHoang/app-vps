@@ -1,0 +1,144 @@
+{
+  "items": [
+    {
+      "id": "util-7-zip",
+      "name": "7-Zip",
+      "description": "Giải nén .zip, .rar, .7z — cần cho các công cụ tải ở tab NRO.",
+      "url": "https://www.7-zip.org/a/7z2501-x64.exe",
+      "section": "Utility"
+    },
+    {
+      "id": "util-notepad",
+      "name": "Notepad++",
+      "description": "Trình soạn thảo văn bản nhẹ, thay cho Notepad.",
+      "url": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.8.5/npp.8.8.5.Installer.x64.exe",
+      "section": "Utility"
+    },
+    {
+      "id": "util-google-chrome",
+      "name": "Google Chrome",
+      "description": "Trình duyệt, bản cài đặt ngoại tuyến cho toàn máy.",
+      "url": "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi",
+      "section": "Utility"
+    },
+    {
+      "id": "util-visual-c-redistributable",
+      "name": "Visual C++ Redistributable",
+      "description": "Thư viện chạy nhiều phần mềm Windows cần tới.",
+      "url": "https://aka.ms/vs/17/release/vc_redist.x64.exe",
+      "section": "Utility"
+    },
+    {
+      "id": "util-everything",
+      "name": "Everything",
+      "description": "Tìm tệp tức thời — thay cho Windows Search đã tắt ở tab Tối ưu.",
+      "url": "https://www.voidtools.com/Everything-1.4.1.1028.x64-Setup.exe",
+      "section": "Utility"
+    },
+    {
+      "id": "nro-up-de-tu",
+      "name": "Up Đệ Tử",
+      "description": "Tự động treo đệ tử, Buff hồi sinh, Buff đậu thần",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpDeTu.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-mvbt-mhbt-kilis",
+      "name": "Mvbt Mhbt Kilis",
+      "description": "Tự động đánh quái MVBT > MHBT > KILIS hoặc GTL",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.Special.1.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-up-set-kich-hoat",
+      "name": "Up Set Kich Hoạt",
+      "description": "Tự động đánh quái treo set kích hoạt, mua/bán/vứt, . . .",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpSKH.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-danh-quai",
+      "name": "Đánh Quái",
+      "description": "Tự động đánh quái, luyện cấp và nhặt vật phẩm thông minh.",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.DanhQuai.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-nv-hang-ngay",
+      "name": "Nv Hằng Ngày",
+      "description": "Tự động thực hiện những nhiệm vụ hằng ngày",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.NVHN.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-up-cskb",
+      "name": "Up Cskb",
+      "description": "Tự động đánh quái nhặt CSKB, giao dịch qua clone khi đủ, . . .",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpCSKB.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-mo-cskb",
+      "name": "Mở Cskb",
+      "description": "Tự động mở CSKB, thống kê . . .",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.MoCSKB.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-giam-suc-manh",
+      "name": "Giảm Sức Mạnh",
+      "description": "Giảm sức mạnh bằng Yardrat hoặc Namek hồi sinh . . .",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.GSM.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-san-boss-hirudegarn",
+      "name": "Săn Boss Hirudegarn",
+      "description": "Săn trứng Mabu / Bình hút năng lượng.",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.BossHirudegarn.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-san-soi",
+      "name": "Săn Sói",
+      "description": "Tự động dò sói, ném xương, checkout khi đủ . . .",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.SanSoi.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-up-zin",
+      "name": "Up Zin",
+      "description": "Tự động tạo nhân vật, làm nhiệm vụ sơ sinh và nâng cấp chỉ số cơ bản.",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpZin.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-up-yardat",
+      "name": "Up Yardat",
+      "description": "Tự động úp Yardrat, ôm quái, . . .",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.UpYardat.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-bat-kha-thi",
+      "name": "Bất Khả Thi",
+      "description": "Tự động làm nhiệm vụ BKT.",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.BatKhaThi.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-nhiem-vu-map-12k",
+      "name": "Nhiệm Vụ Map 12K",
+      "description": "Tự động thực hiện các nhiệm vụ bang hội, đến Map 12K.",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.NhiemVu12k.rar",
+      "section": "Teamobi"
+    },
+    {
+      "id": "nro-nhiem-vu-bo-mong",
+      "name": "Nhiệm Vụ Bò Mộng",
+      "description": "Tự động thực hiện và hoàn thành các nhiệm vụ bò mộng.",
+      "url": "https://github.com/PhamNhatHoang/vps-manager/releases/download/tools/NRO.Auto.NVBM.rar",
+      "section": "Teamobi"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+import { Theme } from "../theme.slint";
+
+// Nút chữ dùng trong các thẻ. `kind` quyết định mức độ nổi bật:
+// `primary` cho thao tác chính, `ghost` cho thao tác phụ, `danger` cho thao
+// tác không hoàn tác được.
+export component Button inherits Rectangle {
+    in property <string> label;
+    in property <string> kind: "ghost";
+    in property <bool> enabled: true;
+    in property <length> min-w: 0px;
+    callback clicked();
+
+    private property <bool> solid: root.kind == "primary" || root.kind == "danger";
+    private property <brush> accent: root.kind == "danger" ? Theme.red : Theme.primary;
+
+    height: 29px;
+    width: max(root.min-w, label-text.preferred-width + 24px);
+    border-radius: Theme.radius-sm;
+    border-width: root.solid ? 0px : 1px;
+    border-color: (touch.has-hover && root.enabled) ? root.accent : Theme.border;
+    opacity: root.enabled ? 1.0 : 0.45;
+    background: root.solid
+        ? ((touch.has-hover && root.enabled) ? (root.kind == "danger" ? #DC2626 : #1D4ED8) : root.accent)
+        : ((touch.has-hover && root.enabled) ? Theme.hover : Theme.card-bg);
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+
+    label-text := Text {
+        text: root.label;
+        font-size: 11px;
+        font-weight: root.solid ? 700 : 600;
+        color: root.solid ? #FFFFFF : (root.kind == "danger" ? Theme.red : Theme.text);
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}

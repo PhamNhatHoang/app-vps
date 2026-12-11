@@ -3,7 +3,11 @@
 
 mod actions;
 mod format;
+mod job;
+mod security;
 mod state;
+mod tools;
+mod tuning;
 
 use anyhow::Result;
 use slint::ComponentHandle;

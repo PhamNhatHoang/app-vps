@@ -7,6 +7,7 @@
 
 pub mod audit;
 pub mod blocklist;
+pub mod catalog;
 pub mod error;
 pub mod fsx;
 pub mod log;

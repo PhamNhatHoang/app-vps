@@ -1,0 +1,32 @@
+import { Theme } from "../theme.slint";
+
+// Công tắc bật/tắt.
+export component Toggle inherits Rectangle {
+    in property <bool> on: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    width: 38px;
+    height: 21px;
+    border-radius: 11px;
+    opacity: root.enabled ? 1.0 : 0.4;
+    background: root.on ? Theme.primary : #CBD5E1;
+
+    animate background { duration: 120ms; }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.toggled(!root.on); }
+    }
+
+    Rectangle {
+        y: 3px;
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        width: 15px;
+        height: 15px;
+        border-radius: 8px;
+        background: #FFFFFF;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+}

@@ -109,6 +109,27 @@ fn main() {
         );
     }
 
+    if has("--download") {
+        println!("\n== THỬ TẢI ==");
+        // Một tệp nhỏ trên HTTPS, chỉ để kiểm chứng đường tải: TLS, tiến
+        // trình, tên tệp an toàn và bước đổi tên nguyên khối.
+        let item = vpsm_core::catalog::Item {
+            id: "thu-tai".to_string(),
+            name: "Tệp thử".to_string(),
+            description: String::new(),
+            url: "https://www.rust-lang.org/static/images/favicon-32x32.png".to_string(),
+            section: vpsm_core::catalog::Section::Utility,
+        };
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        match ops::download::fetch(&item, cancel, |p| println!("  {}", p.label())) {
+            Ok(done) => {
+                println!("  {}", done.summary());
+                println!("  lưu tại: {}", done.path.display());
+            }
+            Err(e) => println!("  Lỗi: {e}"),
+        }
+    }
+
     if has("--sync-time") {
         println!("\n== ĐỒNG BỘ GIỜ ==");
         match ops::timesync::resync() {

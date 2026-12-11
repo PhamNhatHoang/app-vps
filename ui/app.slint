@@ -1,22 +1,15 @@
 import { Theme } from "theme.slint";
-import { MetricCard } from "components/metric-card.slint";
+import { Shell, Metrics, Tuning, Security, Tools, InfoRow, ActivityItem, TuneRow, BlockedIpRow, LoginRow, ToolRow } from "globals.slint";
 import { NavItem } from "components/nav-item.slint";
-import { ActionButton } from "components/action-button.slint";
 import { Icon } from "components/icon.slint";
 import { ConfirmDialog } from "components/confirm-dialog.slint";
-import { ListView } from "std-widgets.slint";
+import { OverviewPage } from "pages/overview.slint";
+import { OptimizePage } from "pages/optimize.slint";
+import { SecurityPage } from "pages/security.slint";
+import { ToolsPage } from "pages/tools.slint";
 
-export struct ActivityItem {
-    message: string,
-    category: string,
-    time: string,
-    color: brush,
-}
-
-export struct InfoRow {
-    key: string,
-    value: string,
-}
+// Các struct phải được xuất lại từ tệp gốc thì Rust mới sinh ra kiểu tương ứng.
+export { Shell, Metrics, Tuning, Security, Tools, InfoRow, ActivityItem, TuneRow, BlockedIpRow, LoginRow, ToolRow }
 
 struct NavEntry {
     label: string,
@@ -31,34 +24,15 @@ export component AppWindow inherits Window {
     preferred-width: 900px;
     preferred-height: 610px;
 
-    // ---- Dữ liệu từ Rust ----
+    // ---- Dữ liệu chung của cửa sổ ----
+    // Số liệu và thao tác của từng tab nằm trong global tương ứng ở
+    // globals.slint; ở đây chỉ còn những thứ thuộc về khung cửa sổ.
     in property <string> page-title: "Tổng quan";
     in property <string> page-subtitle;
     in property <bool> activated: true;
-
-    in property <string> cpu-value: "0%";
-    in property <float> cpu-ratio: 0;
-    in property <string> ram-value: "0%";
-    in property <float> ram-ratio: 0;
-    in property <string> ram-caption;
-    in property <bool> ram-high: false;
-    in property <string> disk-label: "Ổ ĐĨA C:";
-    in property <string> disk-value: "0%";
-    in property <float> disk-ratio: 0;
-    in property <string> disk-caption;
-
-    in property <[InfoRow]> server-rows: [];
-    in property <[ActivityItem]> activities: [];
-    in property <string> status-text: "Sẵn sàng.";
-    in property <string> clock: "--:--:--";
     in property <string> footer-user;
-    in property <[string]> ram-intervals: ["Tắt"];
-    in-out property <int> ram-interval-index: 0;
 
-    // Tên thao tác đang chạy, rỗng nghĩa là rảnh. Chỉ cho phép một thao tác
-    // hệ thống tại một thời điểm: chúng đều đụng tới cùng tài nguyên, và trên
-    // VPS cấu hình thấp chạy song song chỉ làm cả hai chậm đi.
-    in property <string> busy-action: "";
+    in-out property <int> active-page: 0;
 
     // Hộp xác nhận cho thao tác không hoàn tác được.
     in property <bool> confirm-open: false;
@@ -66,12 +40,7 @@ export component AppWindow inherits Window {
     in property <string> confirm-message;
     in property <string> confirm-label: "Đồng ý";
 
-    in-out property <int> active-page: 0;
-
-    // ---- Sự kiện gửi về Rust ----
     callback nav-changed(int);
-    callback action(string);
-    callback ram-interval-changed(int);
     callback confirm-accepted();
     callback confirm-dismissed();
 
@@ -185,7 +154,7 @@ export component AppWindow inherits Window {
                                 }
                                 Rectangle { horizontal-stretch: 1; }
                                 Text {
-                                    text: root.clock;
+                                    text: Shell.clock;
                                     font-size: 11px;
                                     font-weight: 700;
                                     color: #FFFFFF;
@@ -204,8 +173,6 @@ export component AppWindow inherits Window {
         }
 
         // =============== NỘI DUNG ===============
-        // Không bọc ScrollView toàn trang: bảng điều khiển luôn hiện đủ, chỉ
-        // danh sách hoạt động tự cuộn bên trong khung của nó.
         VerticalLayout {
             spacing: 0;
 
@@ -264,300 +231,31 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // --- Ba thẻ số liệu ---
-                HorizontalLayout {
-                    spacing: Theme.gap;
-                    vertical-stretch: 0;
-                    MetricCard {
-                        horizontal-stretch: 1;
-                        label: "CPU";
-                        value: root.cpu-value;
-                        caption: "Tải hiện tại";
-                        progress: root.cpu-ratio;
-                        accent: Theme.primary;
-                    }
-                    MetricCard {
-                        horizontal-stretch: 1;
-                        label: "RAM";
-                        value: root.ram-value;
-                        caption: root.ram-caption;
-                        progress: root.ram-ratio;
-                        accent: root.ram-high ? Theme.red : Theme.primary;
-                        badge: root.ram-high ? "Cao" : "";
-                    }
-                    MetricCard {
-                        horizontal-stretch: 1;
-                        label: root.disk-label;
-                        value: root.disk-value;
-                        caption: root.disk-caption;
-                        progress: root.disk-ratio;
-                        accent: Theme.teal;
-                    }
-                }
-
-                // --- Thao tác nhanh | Server ---
-                HorizontalLayout {
-                    spacing: Theme.gap;
-                    vertical-stretch: 0;
-
-                    Rectangle {
-                        horizontal-stretch: 3;
-                        background: Theme.card-bg;
-                        border-radius: Theme.radius;
-                        border-width: 1px;
-                        border-color: Theme.border;
-
-                        VerticalLayout {
-                            padding: Theme.pad;
-                            spacing: 8px;
-
-                            Text {
-                                text: "Thao tác nhanh";
-                                font-size: 13px;
-                                font-weight: 700;
-                                color: Theme.text;
-                            }
-
-                            GridLayout {
-                                spacing: 7px;
-                                vertical-stretch: 0;
-                                Row {
-                                    ActionButton {
-                                        label: "Tối ưu RAM";
-                                        icon: "memory";
-                                        accent: Theme.primary;
-                                        busy: root.busy-action != "";
-                                        clicked => { root.action("optimize-ram"); }
-                                    }
-                                    ActionButton {
-                                        label: "Tối ưu CPU";
-                                        icon: "cpu";
-                                        accent: Theme.purple;
-                                        busy: root.busy-action != "";
-                                        clicked => { root.action("optimize-cpu"); }
-                                    }
-                                }
-                                Row {
-                                    ActionButton {
-                                        label: "Dọn temp";
-                                        icon: "trash";
-                                        accent: Theme.teal;
-                                        busy: root.busy-action != "";
-                                        clicked => { root.action("clean-temp"); }
-                                    }
-                                    ActionButton {
-                                        label: "Task Manager";
-                                        icon: "activity";
-                                        accent: Theme.primary;
-                                        busy: root.busy-action != "";
-                                        clicked => { root.action("task-manager"); }
-                                    }
-                                }
-                                Row {
-                                    ActionButton {
-                                        label: "Đồng bộ giờ";
-                                        icon: "clock";
-                                        accent: Theme.orange;
-                                        busy: root.busy-action != "";
-                                        clicked => { root.action("sync-time"); }
-                                    }
-                                    ActionButton {
-                                        label: "Khởi động lại";
-                                        icon: "power";
-                                        accent: Theme.red;
-                                        danger: true;
-                                        busy: root.busy-action != "";
-                                        clicked => { root.action("restart"); }
-                                    }
-                                }
-                            }
-
-                            Rectangle { height: 1px; background: Theme.border; }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 0px;
-                                    Text {
-                                        text: "Tự dọn RAM";
-                                        font-size: 12px;
-                                        font-weight: 700;
-                                        color: Theme.text;
-                                    }
-                                    Text {
-                                        text: "Giải phóng RAM định kỳ";
-                                        font-size: 10px;
-                                        color: Theme.text-faint;
-                                    }
-                                }
-                                Rectangle { horizontal-stretch: 1; }
-                                VerticalLayout {
-                                    alignment: center;
-                                    Rectangle {
-                                        width: 112px;
-                                        height: 29px;
-                                        border-radius: Theme.radius-sm;
-                                        border-width: 1px;
-                                        border-color: interval-touch.has-hover ? Theme.primary : Theme.border;
-                                        background: Theme.card-bg;
-
-                                        interval-touch := TouchArea {
-                                            clicked => {
-                                                root.ram-interval-index =
-                                                    Math.mod(root.ram-interval-index + 1,
-                                                             root.ram-intervals.length);
-                                                root.ram-interval-changed(root.ram-interval-index);
-                                            }
-                                        }
-
-                                        HorizontalLayout {
-                                            padding-left: 10px;
-                                            padding-right: 10px;
-                                            Text {
-                                                text: root.ram-intervals[root.ram-interval-index];
-                                                font-size: 11px;
-                                                font-weight: 600;
-                                                color: Theme.text;
-                                                vertical-alignment: center;
-                                            }
-                                            Rectangle { horizontal-stretch: 1; }
-                                            Text {
-                                                text: "⌄";
-                                                font-size: 12px;
-                                                color: Theme.text-faint;
-                                                vertical-alignment: center;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Rectangle { vertical-stretch: 1; }
-                        }
-                    }
-
-                    Rectangle {
-                        horizontal-stretch: 2;
-                        background: Theme.card-bg;
-                        border-radius: Theme.radius;
-                        border-width: 1px;
-                        border-color: Theme.border;
-
-                        VerticalLayout {
-                            padding: Theme.pad;
-                            spacing: 6px;
-
-                            Text {
-                                text: "Server";
-                                font-size: 13px;
-                                font-weight: 700;
-                                color: Theme.text;
-                            }
-
-                            for row in root.server-rows: VerticalLayout {
-                                spacing: 4px;
-                                HorizontalLayout {
-                                    Text {
-                                        text: row.key;
-                                        font-size: 11px;
-                                        color: Theme.text-muted;
-                                    }
-                                    Rectangle { horizontal-stretch: 1; min-width: 8px; }
-                                    Text {
-                                        text: row.value;
-                                        font-size: 11px;
-                                        font-weight: 600;
-                                        color: Theme.text;
-                                        horizontal-alignment: right;
-                                        overflow: elide;
-                                    }
-                                }
-                                Rectangle { height: 1px; background: Theme.border; }
-                            }
-
-                            Rectangle { vertical-stretch: 1; }
-                        }
-                    }
-                }
-
-                // --- Hoạt động gần đây: chiếm phần còn lại và tự cuộn ---
-                Rectangle {
+                // --- Trang đang mở ---
+                // Chỉ dựng đúng trang đang xem: các trang khác không tồn tại
+                // trong cây hiển thị nên không tiêu tốn gì khi không được mở.
+                if root.active-page == 0: OverviewPage { vertical-stretch: 1; }
+                if root.active-page == 1: OptimizePage { vertical-stretch: 1; }
+                if root.active-page == 2: SecurityPage { vertical-stretch: 1; }
+                if root.active-page == 3: ToolsPage {
                     vertical-stretch: 1;
-                    min-height: 96px;
-                    background: Theme.card-bg;
-                    border-radius: Theme.radius;
-                    border-width: 1px;
-                    border-color: Theme.border;
-
-                    VerticalLayout {
-                        padding: Theme.pad;
-                        spacing: 6px;
-
-                        Text {
-                            text: "Hoạt động gần đây";
-                            font-size: 13px;
-                            font-weight: 700;
-                            color: Theme.text;
-                            vertical-stretch: 0;
-                        }
-
-                        if root.activities.length == 0: Text {
-                            text: "Chưa có hoạt động nào được ghi nhận.";
-                            font-size: 11px;
-                            color: Theme.text-faint;
-                        }
-
-                        // ListView thay vì ScrollView: chỉ dựng các dòng đang
-                        // hiển thị, nên nhật ký 300 mục vẫn không tốn thêm bộ nhớ.
-                        ListView {
-                            vertical-stretch: 1;
-                            for item in root.activities: Rectangle {
-                                height: 25px;
-                                background: row-touch.has-hover ? Theme.hover : transparent;
-                                border-radius: 5px;
-
-                                row-touch := TouchArea { }
-
-                                HorizontalLayout {
-                                    padding-left: 4px;
-                                    padding-right: 4px;
-                                    spacing: 8px;
-
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Rectangle {
-                                            width: 6px; height: 6px;
-                                            border-radius: 3px;
-                                            background: item.color;
-                                        }
-                                    }
-                                    Text {
-                                        text: item.message;
-                                        font-size: 11px;
-                                        color: Theme.text;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                    }
-                                    Rectangle { horizontal-stretch: 1; min-width: 14px; }
-                                    Text {
-                                        text: item.category;
-                                        font-size: 10px;
-                                        color: Theme.text-muted;
-                                        vertical-alignment: center;
-                                    }
-                                    Text {
-                                        width: 36px;
-                                        text: item.time;
-                                        font-size: 10px;
-                                        color: Theme.text-faint;
-                                        horizontal-alignment: right;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    rows: Tools.utilities;
+                    title: "Phần mềm thường dùng";
+                    subtitle: "Tải thẳng từ trang chủ nhà phát hành, qua HTTPS có xác thực chứng chỉ.";
+                }
+                if root.active-page == 4: ToolsPage {
+                    vertical-stretch: 1;
+                    rows: Tools.teamobi;
+                    title: "Công cụ NRO Teamobi";
+                    subtitle: "Tệp nén sẽ tự giải nén nếu máy đã có 7-Zip hoặc WinRAR.";
+                    empty-text: "Danh mục chưa có mục nào cho máy chủ này.";
+                }
+                if root.active-page == 5: ToolsPage {
+                    vertical-stretch: 1;
+                    rows: Tools.bang;
+                    title: "Công cụ NRO Băng";
+                    subtitle: "Tệp nén sẽ tự giải nén nếu máy đã có 7-Zip hoặc WinRAR.";
+                    empty-text: "Danh mục chưa có mục nào cho máy chủ này. Thêm mục có section \"Bang\" vào catalog.json để chúng hiện ở đây.";
                 }
             }
 
@@ -571,7 +269,7 @@ export component AppWindow inherits Window {
                     padding-left: 14px;
                     padding-right: 14px;
                     Text {
-                        text: root.status-text;
+                        text: Shell.status-text;
                         font-size: 10px;
                         color: Theme.text-muted;
                         vertical-alignment: center;

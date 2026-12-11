@@ -184,10 +184,12 @@ impl Tune {
                 // 2 = hiệu suất tốt nhất, 0 = để Windows tự chọn.
                 let value = if enable { 2 } else { 0 };
                 registry::write_u32(HKEY_CURRENT_USER, REG_VISUAL_FX, "VisualFXSetting", value)?;
+                // Câu trả về chỉ mô tả KẾT QUẢ; tên mục đã do lớp gọi ghép
+                // vào trước, lặp lại sẽ thành "Tắt hiệu ứng: tắt hiệu ứng".
                 Ok(if enable {
-                    "tắt hiệu ứng giao diện (đăng xuất rồi vào lại để áp dụng hết)".to_string()
+                    "đăng xuất rồi vào lại để áp dụng hết".to_string()
                 } else {
-                    "trả hiệu ứng giao diện về mặc định".to_string()
+                    "đã trả về mặc định của Windows".to_string()
                 })
             }
 
@@ -198,11 +200,11 @@ impl Tune {
                     // một dịch vụ phụ thuộc sẽ bật lại ngay.
                     service::set_start_type(name, service::StartType::Disabled)?;
                     service::stop(name)?;
-                    Ok(format!("dừng và tắt dịch vụ {name}"))
+                    Ok("dịch vụ đã dừng và chuyển sang Đã tắt".to_string())
                 } else {
                     service::set_start_type(name, service::StartType::Manual)?;
                     service::start(name)?;
-                    Ok(format!("bật lại dịch vụ {name}"))
+                    Ok("dịch vụ đã bật lại ở chế độ Thủ công".to_string())
                 }
             }
 
@@ -212,9 +214,9 @@ impl Tune {
                 let arg = if enable { "off" } else { "on" };
                 proc::run_system32("powercfg.exe", &["/hibernate", arg])?;
                 Ok(if enable {
-                    "tắt ngủ đông và thu hồi hiberfil.sys".to_string()
+                    "đã thu hồi hiberfil.sys".to_string()
                 } else {
-                    "bật lại ngủ đông".to_string()
+                    "đã bật lại".to_string()
                 })
             }
         }

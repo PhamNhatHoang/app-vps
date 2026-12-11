@@ -69,6 +69,10 @@ pub fn activity_file() -> PathBuf {
     state_dir().join("activity.json")
 }
 
+pub fn catalog_file() -> PathBuf {
+    state_dir().join("catalog.json")
+}
+
 pub fn blocked_ips_file() -> PathBuf {
     state_dir().join("blocked-ips.json")
 }

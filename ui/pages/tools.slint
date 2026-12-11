@@ -1,0 +1,124 @@
+import { Theme } from "../theme.slint";
+import { Shell, Tools, ToolRow } from "../globals.slint";
+import { Card } from "../components/card.slint";
+import { Button } from "../components/button.slint";
+import { ListView } from "std-widgets.slint";
+
+// Danh sách tải — dùng chung cho tab "Tiện ích" và hai tab NRO.
+//
+// Một component cho cả ba vì ba tab khác nhau đúng ở dữ liệu: cùng cách hiển
+// thị, cùng cách tải, cùng chỗ lưu.
+export component ToolsPage inherits VerticalLayout {
+    in property <[ToolRow]> rows: [];
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> empty-text: "Chưa có mục nào trong danh mục.";
+
+    spacing: Theme.gap;
+
+    Card {
+        vertical-stretch: 1;
+        title: root.title;
+        subtitle: root.subtitle;
+
+        if root.rows.length == 0: Text {
+            text: root.empty-text;
+            font-size: 11px;
+            color: Theme.text-faint;
+            wrap: word-wrap;
+        }
+
+        ListView {
+            vertical-stretch: 1;
+            for row in root.rows: Rectangle {
+                height: 52px;
+                background: touch.has-hover ? Theme.hover : transparent;
+                border-radius: Theme.radius-sm;
+                touch := TouchArea { }
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 10px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+
+                        Text {
+                            text: row.name;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: row.description;
+                            font-size: 10px;
+                            color: Theme.text-faint;
+                            overflow: elide;
+                        }
+
+                        // Thanh tiến trình chỉ hiện khi đang tải, nhường chỗ
+                        // cho câu trạng thái khi đã xong.
+                        if row.busy: Rectangle {
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Theme.track;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * row.progress;
+                                height: parent.height;
+                                border-radius: 2px;
+                                background: Theme.primary;
+                            }
+                        }
+                        if !row.busy && row.status != "": Text {
+                            text: row.status;
+                            font-size: 9px;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            overflow: elide;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        Button {
+                            label: row.busy ? row.status : "Tải về";
+                            kind: row.busy ? "ghost" : "primary";
+                            min-w: row.busy ? 132px : 76px;
+                            enabled: !row.busy && Shell.busy-action == "";
+                            clicked => { Tools.download(row.id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                Text {
+                    text: "Lưu vào: " + Tools.download-dir;
+                    font-size: 10px;
+                    color: Theme.text-faint;
+                    overflow: elide;
+                }
+            }
+            Button {
+                label: "Mở thư mục";
+                clicked => { Tools.open-folder(); }
+            }
+        }
+    }
+}

@@ -1,0 +1,140 @@
+// Dữ liệu và sự kiện dùng chung giữa các tab.
+//
+// Mỗi tab có một global riêng thay vì nhồi hết thuộc tính vào AppWindow:
+// trang nào cần gì thì nhập đúng global đó, nên đọc một tệp trang là thấy
+// được toàn bộ dữ liệu nó phụ thuộc.
+
+export struct InfoRow {
+    key: string,
+    value: string,
+}
+
+export struct ActivityItem {
+    message: string,
+    category: string,
+    time: string,
+    color: brush,
+}
+
+// Một mục tinh chỉnh ở tab Tối ưu.
+export struct TuneRow {
+    id: string,
+    title: string,
+    reason: string,
+    // Trạng thái hiện tại, ví dụ `Đang chạy · Tự động`.
+    detail: string,
+    // Đã ở trạng thái tối ưu chưa.
+    applied: bool,
+    // Áp dụng được trên máy này không.
+    available: bool,
+    needs-admin: bool,
+}
+
+export struct BlockedIpRow {
+    ip: string,
+    at: string,
+    reason: string,
+}
+
+export struct LoginRow {
+    at: string,
+    ip: string,
+    user: string,
+    success: bool,
+}
+
+// Một công cụ tải được ở tab Tiện ích và hai tab NRO.
+export struct ToolRow {
+    id: string,
+    name: string,
+    description: string,
+    // Câu mô tả trạng thái: rỗng, `Đang tải 42%`, `Đã lưu vào Desktop`…
+    status: string,
+    // 0.0 .. 1.0, chỉ dùng khi đang tải.
+    progress: float,
+    busy: bool,
+}
+
+// Trạng thái chung của cửa sổ.
+export global Shell {
+    in property <string> status-text: "Sẵn sàng.";
+    in property <string> clock: "--:--:--";
+    // Tên thao tác đang chạy; rỗng nghĩa là rảnh.
+    in property <string> busy-action: "";
+    in property <bool> is-admin: false;
+
+    // Luồng nền gọi callback này để luồng giao diện lấy kết quả ra ngay,
+    // thay vì phải đợi tới nhịp đồng hồ kế tiếp.
+    callback pump();
+}
+
+// Số liệu và thao tác của tab Tổng quan.
+export global Metrics {
+    in property <string> cpu-value: "0%";
+    in property <float> cpu-ratio: 0;
+    in property <string> ram-value: "0%";
+    in property <float> ram-ratio: 0;
+    in property <string> ram-caption;
+    in property <bool> ram-high: false;
+    in property <string> disk-label: "Ổ ĐĨA C:";
+    in property <string> disk-value: "0%";
+    in property <float> disk-ratio: 0;
+    in property <string> disk-caption;
+
+    in property <[InfoRow]> server-rows: [];
+    in property <[ActivityItem]> activities: [];
+    in property <[string]> ram-intervals: ["Tắt"];
+    in-out property <int> ram-interval-index: 0;
+
+    callback action(string);
+    callback ram-interval-changed(int);
+}
+
+export global Tuning {
+    in property <[TuneRow]> rows: [];
+    // Bật (`true`) hoặc trả về mặc định (`false`) một mục.
+    callback toggle(string, bool);
+    callback refresh();
+}
+
+export global Security {
+    in property <int> rdp-port: 3389;
+    in property <bool> nla-enabled: false;
+    in property <bool> rdp-enabled: false;
+    in property <string> lockout-summary;
+    in property <bool> lockout-enabled: false;
+
+    in property <[BlockedIpRow]> blocked: [];
+    in property <[LoginRow]> logins: [];
+    // Lời nhắc khi không đọc được đủ nhật ký, ví dụ do thiếu quyền.
+    in property <string> login-warning;
+
+    // Ô nhập cổng RDP và ô nhập IP, giữ ở đây để Rust đọc lại được sau khi
+    // thao tác xong (ví dụ xóa ô sau khi chặn thành công).
+    in-out property <string> port-input;
+    in-out property <string> ip-input;
+
+    callback set-port(string);
+    callback enable-nla();
+    callback reopen-firewall();
+    callback toggle-lockout(bool);
+    callback block-ip(string);
+    callback unblock-ip(string);
+    callback unblock-all();
+    callback auto-block();
+    callback refresh();
+}
+
+export global Tools {
+    // Phần mềm thường dùng ở tab Tiện ích.
+    in property <[ToolRow]> utilities: [];
+    // Công cụ NRO Teamobi.
+    in property <[ToolRow]> teamobi: [];
+    // Công cụ NRO Băng.
+    in property <[ToolRow]> bang: [];
+    // Thư mục các tệp tải về được lưu vào.
+    in property <string> download-dir;
+
+    callback download(string);
+    callback open-folder();
+}

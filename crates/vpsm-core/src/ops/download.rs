@@ -1,0 +1,377 @@
+//! Tải tệp qua HTTPS và giải nén.
+//!
+//! Những ràng buộc ở đây đều là phản ứng với lỗi cụ thể của bản tiền nhiệm:
+//!
+//! - **Chỉ HTTPS, xác thực chứng chỉ luôn bật.** Bản cũ đặt một callback
+//!   chấp nhận mọi chứng chỉ cho TOÀN tiến trình rồi tải installer qua HTTP.
+//!   Trên một máy chạy quyền quản trị, đó là đường để bất kỳ ai trên đường
+//!   truyền thay tệp cài đặt bằng tệp của họ.
+//! - **Tên tệp lấy từ danh mục, không lấy từ máy chủ.** Header
+//!   `Content-Disposition` do máy chủ kiểm soát; tin vào nó là để máy chủ
+//!   chọn đường ghi tệp trên máy mình.
+//! - **Tải vào tệp tạm rồi mới đổi tên.** Tải dở dang không để lại một tệp
+//!   mang tên đúng nhưng nội dung thiếu.
+//! - **Có giới hạn dung lượng.** Một máy chủ trả về luồng vô tận sẽ không
+//!   làm đầy ổ đĩa.
+
+use crate::catalog;
+use crate::error::{CoreError, Result};
+use crate::fsx;
+use crate::proc;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Chặn trên cho một tệp tải về.
+const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Đọc theo khối 64 KiB: đủ lớn để không gọi hệ thống liên tục, đủ nhỏ để
+/// thanh tiến trình nhúc nhích đều.
+const CHUNK: usize = 64 * 1024;
+
+/// Đăng ký nhà cung cấp mật mã cho rustls, đúng một lần cho cả tiến trình.
+///
+/// rustls không chọn hộ: không đăng ký thì lần bắt tay TLS đầu tiên sẽ panic.
+/// Gọi từ mọi điểm vào của lớp tải, vì không có hàm khởi tạo chung nào mà
+/// `vpsm-core` bắt buộc người dùng thư viện phải gọi.
+fn install_crypto_provider() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // Thất bại ở đây chỉ có một nguyên nhân: đã có nhà cung cấp khác
+        // được đăng ký trước, và như vậy là đã đạt mục đích.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
+/// Thư mục lưu tệp tải về: `%UserProfile%\Downloads\VPS Manager`.
+///
+/// Không ghi ra Desktop như bản cũ: Desktop là nơi người dùng nhìn thấy mọi
+/// lúc, và một tệp tải dở nằm đó trông như một tệp đã xong.
+pub fn download_dir() -> PathBuf {
+    let home = std::env::var("UserProfile").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join("Downloads").join("VPS Manager")
+}
+
+/// Tiến trình tải, báo về cho lớp giao diện.
+#[derive(Debug, Clone, Copy)]
+pub struct Progress {
+    pub downloaded: u64,
+    /// `None` khi máy chủ không cho biết tổng dung lượng.
+    pub total: Option<u64>,
+}
+
+impl Progress {
+    /// 0.0 – 1.0; trả về 0 khi chưa biết tổng dung lượng.
+    pub fn ratio(&self) -> f32 {
+        match self.total {
+            Some(t) if t > 0 => (self.downloaded as f64 / t as f64).min(1.0) as f32,
+            _ => 0.0,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self.total {
+            Some(t) if t > 0 => format!(
+                "Đang tải {}% ({} / {})",
+                (self.ratio() * 100.0).round() as u32,
+                size(self.downloaded),
+                size(t)
+            ),
+            _ => format!("Đang tải {}", size(self.downloaded)),
+        }
+    }
+}
+
+/// Dung lượng ở đơn vị đọc được.
+///
+/// Đổi đơn vị theo kích thước thật: một tệp 40 KB hiển thị là "0.0 MB" trông
+/// như một lần tải hỏng.
+fn size(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Downloaded {
+    pub path: PathBuf,
+    pub bytes: u64,
+    /// Thư mục đã giải nén, nếu giải nén được.
+    pub extracted_to: Option<PathBuf>,
+    /// Lý do không giải nén được, nếu có.
+    pub extract_note: Option<String>,
+}
+
+impl Downloaded {
+    pub fn summary(&self) -> String {
+        match (&self.extracted_to, &self.extract_note) {
+            (Some(dir), _) => format!(
+                "tải {} và giải nén vào {}",
+                size(self.bytes),
+                dir.file_name().unwrap_or_default().to_string_lossy()
+            ),
+            (None, Some(note)) => format!("tải xong {} — {note}", size(self.bytes)),
+            (None, None) => format!("tải xong {}", size(self.bytes)),
+        }
+    }
+}
+
+/// Tên tệp an toàn, dựng từ đường dẫn trong danh mục.
+///
+/// Chỉ lấy phần cuối đường dẫn và loại mọi ký tự có thể đổi hướng ghi tệp —
+/// `..`, dấu phân cách thư mục, ký tự Windows cấm.
+fn safe_file_name(url: &str, fallback_id: &str) -> String {
+    let tail = url
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("");
+
+    let cleaned: String = tail
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    let cleaned = cleaned.trim_matches(['.', ' ']).to_string();
+
+    if cleaned.is_empty() {
+        format!("{fallback_id}.bin")
+    } else {
+        cleaned
+    }
+}
+
+/// Tải một mục trong danh mục.
+///
+/// `on_progress` được gọi từ luồng đang tải, nên nó không được chạm vào giao
+/// diện; hãy gửi số liệu qua kênh.
+pub fn fetch(
+    item: &catalog::Item,
+    cancel: Arc<AtomicBool>,
+    mut on_progress: impl FnMut(Progress),
+) -> Result<Downloaded> {
+    catalog::validate_url(&item.url)?;
+    install_crypto_provider();
+
+    let dir = download_dir();
+    std::fs::create_dir_all(&dir)?;
+
+    let name = safe_file_name(&item.url, &item.id);
+    let target = dir.join(&name);
+    let temp = dir.join(format!("{name}.part"));
+
+    let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        // Theo chuyển hướng, nhưng ureq chỉ chấp nhận chuyển hướng sang HTTPS
+        // khi nguồn ban đầu là HTTPS, nên không có đường tụt xuống HTTP.
+        .max_redirects(5)
+        .build()
+        .new_agent();
+
+    let response = agent
+        .get(&item.url)
+        .call()
+        .map_err(|e| CoreError::other(format!("không tải được: {e}")))?;
+
+    let total: Option<u64> = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok());
+
+    if let Some(t) = total {
+        if t > MAX_BYTES {
+            return Err(CoreError::other(format!(
+                "tệp {} vượt quá giới hạn {}",
+                size(t),
+                size(MAX_BYTES)
+            )));
+        }
+    }
+
+    let mut reader = response.into_body().into_reader();
+    let mut file = std::fs::File::create(&temp)?;
+    let mut buf = vec![0u8; CHUNK];
+    let mut downloaded: u64 = 0;
+
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            drop(file);
+            let _ = std::fs::remove_file(&temp);
+            return Err(CoreError::other("đã hủy tải"));
+        }
+
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| CoreError::other(format!("lỗi đọc dữ liệu: {e}")))?;
+        if n == 0 {
+            break;
+        }
+
+        downloaded += n as u64;
+        if downloaded > MAX_BYTES {
+            drop(file);
+            let _ = std::fs::remove_file(&temp);
+            return Err(CoreError::other("máy chủ gửi dữ liệu vượt quá giới hạn"));
+        }
+
+        file.write_all(&buf[..n])?;
+        on_progress(Progress { downloaded, total });
+    }
+
+    file.flush()?;
+    drop(file);
+
+    // Đổi tên nguyên khối: tệp mang tên đúng chỉ xuất hiện khi đã tải đủ.
+    fsx::rename_atomic(&temp, &target)?;
+
+    let (extracted_to, extract_note) = try_extract(&target, &dir);
+
+    Ok(Downloaded {
+        path: target,
+        bytes: downloaded,
+        extracted_to,
+        extract_note,
+    })
+}
+
+/// Giải nén nếu tệp là kho nén và máy có sẵn công cụ.
+///
+/// Rust chưa có thư viện giải nén RAR dùng được về mặt giấy phép, mà toàn bộ
+/// công cụ NRO đều đóng gói .rar. Thay vì cài thêm thư viện, chương trình
+/// dùng 7-Zip hoặc WinRAR nếu máy đã có, và nói thẳng khi không có — tốt hơn
+/// là im lặng để lại một tệp người dùng không mở được.
+fn try_extract(archive: &Path, dir: &Path) -> (Option<PathBuf>, Option<String>) {
+    let ext = archive
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if !matches!(ext.as_str(), "rar" | "zip" | "7z") {
+        return (None, None);
+    }
+
+    let stem = archive.file_stem().unwrap_or_default().to_string_lossy();
+    let out = dir.join(stem.as_ref());
+
+    let Some(tool) = find_extractor() else {
+        return (
+            None,
+            Some("máy chưa có 7-Zip hoặc WinRAR để giải nén, hãy cài 7-Zip ở tab Tiện ích".to_string()),
+        );
+    };
+
+    if std::fs::create_dir_all(&out).is_err() {
+        return (None, Some("không tạo được thư mục giải nén".to_string()));
+    }
+
+    let args: Vec<String> = match tool.kind {
+        ExtractorKind::SevenZip => vec![
+            "x".to_string(),
+            archive.to_string_lossy().into_owned(),
+            format!("-o{}", out.display()),
+            "-y".to_string(),
+        ],
+        ExtractorKind::WinRar => vec![
+            "x".to_string(),
+            "-y".to_string(),
+            archive.to_string_lossy().into_owned(),
+            format!("{}\\", out.display()),
+        ],
+    };
+    let argv: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+
+    match proc::run(&tool.path, &argv) {
+        Ok(_) => (Some(out), None),
+        Err(e) => (None, Some(format!("giải nén thất bại: {e}"))),
+    }
+}
+
+enum ExtractorKind {
+    SevenZip,
+    WinRar,
+}
+
+struct Extractor {
+    path: PathBuf,
+    kind: ExtractorKind,
+}
+
+/// Tìm công cụ giải nén đã cài.
+fn find_extractor() -> Option<Extractor> {
+    let candidates: [(&str, ExtractorKind); 4] = [
+        (r"C:\Program Files\7-Zip\7z.exe", ExtractorKind::SevenZip),
+        (r"C:\Program Files (x86)\7-Zip\7z.exe", ExtractorKind::SevenZip),
+        (r"C:\Program Files\WinRAR\WinRAR.exe", ExtractorKind::WinRar),
+        (r"C:\Program Files (x86)\WinRAR\WinRAR.exe", ExtractorKind::WinRar),
+    ];
+    for (path, kind) in candidates {
+        let p = PathBuf::from(path);
+        if p.is_file() {
+            return Some(Extractor { path: p, kind });
+        }
+    }
+    None
+}
+
+/// Mở thư mục tải về trong Explorer.
+pub fn open_download_dir() -> Result<String> {
+    let dir = download_dir();
+    std::fs::create_dir_all(&dir)?;
+    proc::spawn_system32("explorer.exe", &[&dir.to_string_lossy()])?;
+    Ok(format!("mở {}", dir.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lay_ten_tep_tu_duong_dan() {
+        assert_eq!(safe_file_name("https://a.com/b/tool.rar", "x"), "tool.rar");
+        assert_eq!(safe_file_name("https://a.com/b/tool.rar?v=2", "x"), "tool.rar");
+    }
+
+    #[test]
+    fn khong_cho_duong_dan_dieu_khien_noi_ghi_tep() {
+        // Chỉ phần sau dấu `/` cuối được dùng, nên không leo lên thư mục cha.
+        assert_eq!(safe_file_name("https://a.com/../../windows/system32/a.exe", "x"), "a.exe");
+        // Ký tự Windows cấm bị loại bỏ.
+        assert_eq!(safe_file_name("https://a.com/a:b*c.exe", "x"), "abc.exe");
+        // Phần truy vấn bị cắt trước khi lọc, nên `?` không còn trong tên.
+        assert_eq!(safe_file_name("https://a.com/t.rar?k=v&x=1", "x"), "t.rar");
+        // Đường dẫn không có phần tên dùng được thì lùi về id.
+        assert_eq!(safe_file_name("https://a.com/", "cong-cu"), "cong-cu.bin");
+        assert_eq!(safe_file_name("https://a.com/...", "cong-cu"), "cong-cu.bin");
+    }
+
+    #[test]
+    fn doi_don_vi_theo_kich_thuoc() {
+        assert_eq!(size(512), "512 B");
+        assert_eq!(size(40 * 1024), "40 KB");
+        assert_eq!(size(3 * 1024 * 1024), "3.0 MB");
+        assert_eq!(size(2 * 1024 * 1024 * 1024), "2.0 GB");
+    }
+
+    #[test]
+    fn ti_le_tien_trinh_khong_vuot_qua_mot() {
+        let p = Progress { downloaded: 150, total: Some(100) };
+        assert_eq!(p.ratio(), 1.0);
+        let unknown = Progress { downloaded: 150, total: None };
+        assert_eq!(unknown.ratio(), 0.0);
+    }
+}

@@ -1,0 +1,31 @@
+import { Theme } from "../theme.slint";
+
+// Nhãn trạng thái tròn cạnh. `tone`: ok | warn | bad | muted.
+export component Badge inherits Rectangle {
+    in property <string> label;
+    in property <string> tone: "muted";
+
+    private property <brush> fg:
+        root.tone == "ok"   ? #15803D :
+        root.tone == "warn" ? #B45309 :
+        root.tone == "bad"  ? #B91C1C : Theme.text-muted;
+
+    private property <brush> bg:
+        root.tone == "ok"   ? #ECFDF3 :
+        root.tone == "warn" ? #FEF3C7 :
+        root.tone == "bad"  ? #FEF2F2 : Theme.hover;
+
+    height: 18px;
+    width: label-text.preferred-width + 16px;
+    border-radius: 9px;
+    background: root.bg;
+
+    label-text := Text {
+        text: root.label;
+        font-size: 9px;
+        font-weight: 700;
+        color: root.fg;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}

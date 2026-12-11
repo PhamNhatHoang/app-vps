@@ -1,0 +1,39 @@
+import { Theme } from "../theme.slint";
+
+// Khung thẻ có tiêu đề — bố cục lặp lại ở mọi tab.
+//
+// Phần thân nhận nội dung qua `@children`, nên mỗi trang chỉ mô tả nội dung
+// của mình chứ không lặp lại nền, viền và khoảng đệm.
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+
+    background: Theme.card-bg;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: 6px;
+
+        // Hai dòng tiêu đề nằm THẲNG trong layout của thẻ, không bọc thêm
+        // một VerticalLayout nữa: bọc vào thì phần dư của thẻ bị dồn cho khối
+        // bọc đó và đẩy dòng mô tả rời hẳn khỏi tiêu đề. Text có stretch bằng
+        // 0 sẵn, nên phần dư đi đúng về phần thân bên dưới.
+        if root.title != "": Text {
+            text: root.title;
+            font-size: 13px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            font-size: 10px;
+            color: Theme.text-faint;
+            wrap: word-wrap;
+        }
+
+        @children
+    }
+}

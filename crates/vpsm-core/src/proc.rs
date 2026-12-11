@@ -24,8 +24,15 @@ pub fn system32(exe: &str) -> PathBuf {
 /// Trả về stdout+stderr đã gộp khi mã thoát khác 0, để lớp trên báo được
 /// nguyên nhân thật thay vì chỉ "thất bại".
 pub fn run_system32(exe: &str, args: &[&str]) -> Result<String> {
-    let path = system32(exe);
-    let output = Command::new(&path)
+    run(&system32(exe), args)
+}
+
+/// Chạy một chương trình ở đường dẫn tuyệt đối đã biết và chờ kết quả.
+///
+/// Dùng cho công cụ cài ngoài System32 (7-Zip, WinRAR). Đường dẫn phải do
+/// chương trình tự dựng, không bao giờ lấy từ dữ liệu tải về.
+pub fn run(path: &std::path::Path, args: &[&str]) -> Result<String> {
+    let output = Command::new(path)
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
@@ -42,7 +49,11 @@ pub fn run_system32(exe: &str, args: &[&str]) -> Result<String> {
         } else {
             detail.lines().next().unwrap_or(detail).to_string()
         };
-        Err(CoreError::other(format!("{exe}: {detail}")))
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        Err(CoreError::other(format!("{name}: {detail}")))
     }
 }
 

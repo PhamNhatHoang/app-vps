@@ -4,6 +4,7 @@
 //! sàng để ghi vào nhật ký và hiển thị trên thanh trạng thái. Lớp giao diện
 //! không bao giờ phải tự diễn giải mã lỗi Win32.
 
+pub mod download;
 pub mod eventlog;
 pub mod firewall;
 pub mod lockout;
@@ -42,6 +43,17 @@ impl Outcome {
             ok: false,
             category,
             message: message.into(),
+        }
+    }
+
+    /// Phần sau dấu hai chấm của câu mô tả.
+    ///
+    /// Câu đầy đủ (`Tải 7-Zip: tải xong 1.5 MB`) hợp cho nhật ký, nhưng dòng
+    /// trạng thái cạnh một mục đã mang sẵn tên mục nên lặp lại là thừa.
+    pub fn message_tail(&self) -> String {
+        match self.message.split_once(": ") {
+            Some((_, tail)) => tail.to_string(),
+            None => self.message.clone(),
         }
     }
 

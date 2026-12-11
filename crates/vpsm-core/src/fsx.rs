@@ -17,20 +17,22 @@ use windows::Win32::Storage::FileSystem::{
 pub fn write_atomic(path: &Path, content: &str) -> Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, content)?;
+    rename_atomic(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
 
-    let from = wide(&tmp.to_string_lossy());
-    let to = wide(&path.to_string_lossy());
+/// Đổi tên/thay thế tệp trong một bước.
+pub fn rename_atomic(from: &Path, to: &Path) -> Result<()> {
+    let from_w = wide(&from.to_string_lossy());
+    let to_w = wide(&to.to_string_lossy());
 
     unsafe {
         MoveFileExW(
-            PCWSTR(from.as_ptr()),
-            PCWSTR(to.as_ptr()),
+            PCWSTR(from_w.as_ptr()),
+            PCWSTR(to_w.as_ptr()),
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
         )
-    }
-    .inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })?;
-
+    }?;
     Ok(())
 }

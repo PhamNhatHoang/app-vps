@@ -18,8 +18,11 @@ const SCAN_LIMIT: usize = 400;
 
 /// Chặn một IP do người dùng nhập.
 pub fn block(list: &mut BlockList, input: &str, reason: &str) -> Result<String> {
-    privilege::require_admin()?;
+    // Kiểm tra dữ liệu TRƯỚC khi kiểm tra quyền: người dùng đang nhìn vào ô
+    // vừa gõ, nên lỗi ở ô đó là thứ cần nói trước. Báo "cần quyền admin" cho
+    // một địa chỉ vốn đã sai khiến họ đi cài lại quyền rồi gặp đúng lỗi cũ.
     let ip = firewall::validate(input)?;
+    privilege::require_admin()?;
 
     firewall::block_ip(&ip)?;
     list.insert(&ip, reason, 0);

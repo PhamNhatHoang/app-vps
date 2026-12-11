@@ -1,0 +1,377 @@
+import { Theme } from "../theme.slint";
+import { Shell, Security, BlockedIpRow, LoginRow } from "../globals.slint";
+import { Card } from "../components/card.slint";
+import { Button } from "../components/button.slint";
+import { TextField } from "../components/text-field.slint";
+import { Badge } from "../components/badge.slint";
+import { Toggle } from "../components/toggle.slint";
+import { ListView } from "std-widgets.slint";
+
+// Tab "Bảo mật & RDP".
+//
+// Khác biệt quan trọng nhất so với bản tiền nhiệm nằm ở ô NLA: bản cũ TẮT
+// NLA mỗi lần khởi động để máy khách đời cũ kết nối được. Ở đây NLA chỉ có
+// đường bật, và khi chưa bật thì nói thẳng hậu quả.
+export component SecurityPage inherits VerticalLayout {
+    spacing: Theme.gap;
+
+    // --- Hàng trên: cổng RDP | lớp phòng thủ ---
+    HorizontalLayout {
+        spacing: Theme.gap;
+        vertical-stretch: 0;
+
+        Card {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            title: "Cổng kết nối RDP";
+            subtitle: "Đổi khỏi 3389 làm các đợt quét cổng tự động bỏ qua máy chủ.";
+
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: "Đang dùng";
+                        font-size: 10px;
+                        color: Theme.text-muted;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: Security.rdp-port;
+                        font-size: 20px;
+                        font-weight: 800;
+                        color: Theme.text;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        label: Security.rdp-enabled ? "Remote Desktop đang bật" : "Remote Desktop đang tắt";
+                        tone: Security.rdp-enabled ? "ok" : "muted";
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                port-field := TextField {
+                    horizontal-stretch: 1;
+                    placeholder: "Cổng mới (1024 – 65535)";
+                    text <=> Security.port-input;
+                    input-type: number;
+                    enabled: Shell.busy-action == "";
+                    accepted(v) => { Security.set-port(v); }
+                }
+                Button {
+                    label: "Đổi cổng";
+                    kind: "primary";
+                    enabled: Shell.busy-action == "" && Security.port-input != "";
+                    clicked => { Security.set-port(Security.port-input); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Cổng mới có hiệu lực sau khi khởi động lại máy chủ.";
+                    font-size: 10px;
+                    color: Theme.text-faint;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle { horizontal-stretch: 1; min-width: 4px; }
+                Button {
+                    label: "Mở lại tường lửa";
+                    enabled: Shell.busy-action == "";
+                    clicked => { Security.reopen-firewall(); }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        Card {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            title: "Lớp phòng thủ";
+
+            // --- NLA ---
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Text {
+                            text: "Network Level Authentication";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                        Badge {
+                            label: Security.nla-enabled ? "Đã bật" : "Chưa bật";
+                            tone: Security.nla-enabled ? "ok" : "bad";
+                        }
+                    }
+                    Text {
+                        text: Security.nla-enabled
+                            ? "Máy khách phải xác thực trước khi máy chủ cấp phát phiên."
+                            : "Máy chủ đang dựng phiên trước khi xác thực — đây là cửa cho các đợt dò mật khẩu.";
+                        font-size: 10px;
+                        color: Security.nla-enabled ? Theme.text-faint : #B91C1C;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    Button {
+                        label: "Bật NLA";
+                        kind: "primary";
+                        enabled: !Security.nla-enabled && Shell.busy-action == "";
+                        clicked => { Security.enable-nla(); }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.border; }
+
+            // --- Khóa tài khoản ---
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    Text {
+                        text: "Tự khóa tài khoản khi sai mật khẩu";
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: Security.lockout-summary;
+                        font-size: 10px;
+                        color: Security.lockout-enabled ? #15803D : #B91C1C;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    Toggle {
+                        on: Security.lockout-enabled;
+                        enabled: Shell.busy-action == "";
+                        toggled(v) => { Security.toggle-lockout(v); }
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+
+    // --- Hàng dưới: danh sách chặn | nhật ký đăng nhập ---
+    HorizontalLayout {
+        spacing: Theme.gap;
+        vertical-stretch: 1;
+
+        Card {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            title: "IP đã chặn";
+
+            HorizontalLayout {
+                spacing: 8px;
+                vertical-stretch: 0;
+                TextField {
+                    horizontal-stretch: 1;
+                    placeholder: "IP hoặc dải CIDR, ví dụ 1.2.3.0/24";
+                    text <=> Security.ip-input;
+                    enabled: Shell.busy-action == "";
+                    accepted(v) => { Security.block-ip(v); }
+                }
+                Button {
+                    label: "Chặn";
+                    kind: "danger";
+                    enabled: Shell.busy-action == "" && Security.ip-input != "";
+                    clicked => { Security.block-ip(Security.ip-input); }
+                }
+            }
+
+            if Security.blocked.length == 0: Text {
+                text: "Chưa chặn IP nào.";
+                font-size: 11px;
+                color: Theme.text-faint;
+            }
+
+            ListView {
+                vertical-stretch: 1;
+                for row in Security.blocked: Rectangle {
+                    height: 36px;
+                    background: ip-touch.has-hover ? Theme.hover : transparent;
+                    border-radius: 5px;
+                    ip-touch := TouchArea { }
+
+                    HorizontalLayout {
+                        padding-left: 5px;
+                        padding-right: 5px;
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            preferred-width: 0px;
+                            Text {
+                                text: row.ip;
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: Theme.text;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: row.at + " · " + row.reason;
+                                font-size: 9px;
+                                color: Theme.text-faint;
+                                overflow: elide;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+                            Button {
+                                label: "Bỏ chặn";
+                                enabled: Shell.busy-action == "";
+                                clicked => { Security.unblock-ip(row.ip); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                vertical-stretch: 0;
+                Button {
+                    label: "Quét & chặn tự động";
+                    enabled: Shell.busy-action == "";
+                    clicked => { Security.auto-block(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    label: "Bỏ chặn tất cả";
+                    kind: "danger";
+                    enabled: Shell.busy-action == "" && Security.blocked.length > 0;
+                    clicked => { Security.unblock-all(); }
+                }
+            }
+        }
+
+        Card {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            title: "Đăng nhập gần đây";
+
+            if Security.login-warning != "": Rectangle {
+                height: 26px;
+                border-radius: Theme.radius-sm;
+                background: #FEF3C7;
+                vertical-stretch: 0;
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    Text {
+                        text: Security.login-warning;
+                        font-size: 10px;
+                        font-weight: 600;
+                        color: #B45309;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            if Security.logins.length == 0: Text {
+                text: "Chưa đọc được bản ghi đăng nhập nào.";
+                font-size: 11px;
+                color: Theme.text-faint;
+            }
+
+            ListView {
+                vertical-stretch: 1;
+                for row in Security.logins: Rectangle {
+                    height: 25px;
+                    background: log-touch.has-hover ? Theme.hover : transparent;
+                    border-radius: 5px;
+                    log-touch := TouchArea { }
+
+                    HorizontalLayout {
+                        padding-left: 5px;
+                        padding-right: 5px;
+                        spacing: 7px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 6px; height: 6px;
+                                border-radius: 3px;
+                                background: row.success ? Theme.green : Theme.red;
+                            }
+                        }
+                        Text {
+                            width: 74px;
+                            text: row.at;
+                            font-size: 10px;
+                            color: Theme.text-faint;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: row.user;
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle { horizontal-stretch: 1; min-width: 6px; }
+                        Text {
+                            text: row.ip;
+                            font-size: 10px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 0;
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    label: "Đọc lại nhật ký";
+                    enabled: Shell.busy-action == "";
+                    clicked => { Security.refresh(); }
+                }
+            }
+        }
+    }
+}
