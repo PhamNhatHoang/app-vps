@@ -31,14 +31,20 @@ const RAM_WARN_PERCENT: u32 = 85;
 const ROW_UPTIME: usize = 4;
 const ROW_SYSTIME: usize = 6;
 
+/// Các chu kỳ tự dọn RAM chọn được.
+///
+/// Không có mốc dưới 15 phút, và đó là chủ ý. `EmptyWorkingSet` đẩy trang
+/// nhớ của tiến trình ra pagefile; trang nào còn cần thì ngay sau đó bị đọc
+/// ngược lại từ ổ đĩa. Chạy vài phút một lần biến thao tác "giải phóng RAM"
+/// thành một vòng ghi-đọc ổ đĩa liên tục — máy hiện RAM trống nhiều hơn
+/// nhưng chạy chậm đi. Mốc thưa thì dọn được phần thật sự nguội.
 pub const RAM_INTERVALS: &[(&str, u64)] = &[
     ("Tắt", 0),
-    ("30 giây", 30),
-    ("1 phút", 60),
-    ("5 phút", 300),
     ("15 phút", 900),
     ("30 phút", 1800),
-    ("60 phút", 3600),
+    ("1 giờ", 3600),
+    ("3 giờ", 3 * 3600),
+    ("6 giờ", 6 * 3600),
 ];
 
 pub struct App {
@@ -161,6 +167,10 @@ impl App {
         metrics.set_ram_intervals(ModelRc::from(Rc::new(VecModel::from(intervals))));
 
         let saved_secs = self.settings.borrow().ram_auto_clean_secs;
+        // Giá trị đã lưu không còn trong danh sách — ví dụ 30 giây, một mốc
+        // từng có và đã bỏ — thì quay về "Tắt" chứ không giữ lại. Một chu kỳ
+        // không chọn lại được ở giao diện mà vẫn chạy ngầm là thứ người dùng
+        // không có cách nào tắt.
         let saved_index = RAM_INTERVALS
             .iter()
             .position(|(_, secs)| *secs == saved_secs)

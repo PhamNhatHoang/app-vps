@@ -141,6 +141,11 @@ export component LoginRdpPage inherits VerticalLayout {
                     color: Theme.text-faint;
                     wrap: word-wrap;
                 }
+
+                // Phần dư của thẻ dồn xuống đây, không chen vào giữa các ô
+                // nhập. Thiếu nó thì thẻ cao lên bao nhiêu, khoảng cách giữa
+                // tiêu đề và ô nhập giãn ra bấy nhiêu.
+                Rectangle { vertical-stretch: 1; }
             }
 
             Card {
@@ -191,15 +196,33 @@ export component LoginRdpPage inherits VerticalLayout {
                         }
                     }
                 }
+
+                Rectangle { vertical-stretch: 1; }
             }
 
-            // =============== Cổng RDP ===============
-            Card {
-                title: "Cổng kết nối RDP";
-                subtitle: "Đổi khỏi 3389 làm các đợt quét cổng tự động bỏ qua máy chủ.";
+        }
+    }
 
+    // =============== Cổng RDP ===============
+    //
+    // Nằm riêng một hàng rộng hết bề ngang, không chen vào cột phải: để lại
+    // trong cột đó thì hàng trên phải cao bằng ba thẻ chồng lên nhau, và thẻ
+    // danh sách tài khoản bị kéo dài theo dù chỉ có vài tài khoản.
+    Card {
+        vertical-stretch: 0;
+        title: "Cổng kết nối RDP";
+        subtitle: "Đổi khỏi 3389 làm các đợt quét cổng tự động bỏ qua máy chủ.";
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            // Cổng đang dùng
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
                 HorizontalLayout {
                     spacing: 8px;
+                    alignment: start;
                     VerticalLayout {
                         alignment: center;
                         Text {
@@ -217,7 +240,6 @@ export component LoginRdpPage inherits VerticalLayout {
                             color: Theme.text;
                         }
                     }
-                    Rectangle { horizontal-stretch: 1; min-width: 4px; }
                     VerticalLayout {
                         alignment: center;
                         Badge {
@@ -226,11 +248,26 @@ export component LoginRdpPage inherits VerticalLayout {
                         }
                     }
                 }
+            }
 
+            Rectangle {
+                width: 1px;
+                background: Theme.border;
+                horizontal-stretch: 0;
+            }
+
+            // Đổi cổng
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
                 HorizontalLayout {
                     spacing: 8px;
                     TextField {
                         horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
                         placeholder: "Cổng mới (1024 – 65535)";
                         text <=> Login.port-input;
                         input-type: number;
@@ -244,26 +281,24 @@ export component LoginRdpPage inherits VerticalLayout {
                         clicked => { Login.set-port(Login.port-input); }
                     }
                 }
+            }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "Cổng mới có hiệu lực sau khi khởi động lại máy chủ.";
-                        font-size: 10px;
-                        color: Theme.text-faint;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                        min-width: 0px;
-                        preferred-width: 0px;
-                    }
-                    Button {
-                        label: "Mở lại tường lửa";
-                        enabled: Shell.busy-action == "";
-                        clicked => { Login.reopen-firewall(); }
-                    }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Button {
+                    label: "Mở lại tường lửa";
+                    enabled: Shell.busy-action == "";
+                    clicked => { Login.reopen-firewall(); }
                 }
             }
+        }
+
+        Text {
+            text: "Cổng mới có hiệu lực sau khi khởi động lại máy chủ. Lần kết nối sau phải gõ địa-chỉ:cổng-mới.";
+            font-size: 10px;
+            color: Theme.text-faint;
+            wrap: word-wrap;
         }
     }
 }

@@ -1,0 +1,108 @@
+import { Theme } from "../theme.slint";
+
+// Ô chọn một giá trị trong danh sách.
+//
+// Tự dựng thay vì dùng `ComboBox` của std-widgets: ComboBox vẽ theo style
+// của hệ điều hành nên lạc hẳn khỏi phần còn lại của cửa sổ, và nó kéo theo
+// cả bộ style đó vào bản dựng.
+export component Dropdown inherits Rectangle {
+    in property <[string]> options: [];
+    in-out property <int> current: 0;
+    in property <bool> enabled: true;
+    // Mở danh sách lên trên thay vì xuống dưới.
+    //
+    // Dùng khi ô nằm gần đáy cửa sổ: danh sách bảy mục cao gần 200px, thả
+    // xuống từ đó sẽ tràn ra ngoài khung và bị cắt mất những mục cuối.
+    in property <bool> drop-up: false;
+
+    callback changed(int);
+
+    width: 112px;
+    height: 29px;
+    border-radius: Theme.radius-sm;
+    border-width: 1px;
+    border-color: touch.has-hover && root.enabled ? Theme.primary : Theme.border;
+    background: root.enabled ? Theme.card-bg : Theme.hover;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { popup.show(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 4px;
+        Text {
+            text: root.options[root.current];
+            font-size: 11px;
+            font-weight: 600;
+            color: root.enabled ? Theme.text : Theme.text-faint;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+        Text {
+            text: "⌄";
+            font-size: 12px;
+            color: Theme.text-faint;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.drop-up ? -list-box.height - 4px : root.height + 4px;
+        width: root.width;
+        height: list-box.height;
+        close-policy: close-on-click-outside;
+
+        list-box := Rectangle {
+            width: 100%;
+            height: list.preferred-height;
+            background: Theme.card-bg;
+            border-radius: Theme.radius-sm;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #0F172A26;
+
+            list := VerticalLayout {
+                padding: 4px;
+                spacing: 1px;
+
+                for opt[i] in root.options: Rectangle {
+                    height: 26px;
+                    border-radius: 4px;
+                    background: opt-touch.has-hover
+                        ? Theme.hover
+                        : (i == root.current ? Theme.primary-soft : transparent);
+
+                    opt-touch := TouchArea {
+                        clicked => {
+                            root.current = i;
+                            root.changed(i);
+                            popup.close();
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Text {
+                            text: opt;
+                            font-size: 11px;
+                            font-weight: i == root.current ? 700 : 400;
+                            color: i == root.current ? Theme.primary : Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

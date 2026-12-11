@@ -2,6 +2,7 @@ import { Theme } from "../theme.slint";
 import { Shell, Metrics, InfoRow, ActivityItem } from "../globals.slint";
 import { MetricCard } from "../components/metric-card.slint";
 import { ActionButton } from "../components/action-button.slint";
+import { Dropdown } from "../components/dropdown.slint";
 import { ListView } from "std-widgets.slint";
 
 // Tab "Tổng quan".
@@ -142,41 +143,13 @@ export component OverviewPage inherits VerticalLayout {
                     Rectangle { horizontal-stretch: 1; }
                     VerticalLayout {
                         alignment: center;
-                        Rectangle {
-                            width: 112px;
-                            height: 29px;
-                            border-radius: Theme.radius-sm;
-                            border-width: 1px;
-                            border-color: interval-touch.has-hover ? Theme.primary : Theme.border;
-                            background: Theme.card-bg;
-
-                            interval-touch := TouchArea {
-                                clicked => {
-                                    Metrics.ram-interval-index =
-                                        Math.mod(Metrics.ram-interval-index + 1,
-                                                 Metrics.ram-intervals.length);
-                                    Metrics.ram-interval-changed(Metrics.ram-interval-index);
-                                }
-                            }
-
-                            HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                Text {
-                                    text: Metrics.ram-intervals[Metrics.ram-interval-index];
-                                    font-size: 11px;
-                                    font-weight: 600;
-                                    color: Theme.text;
-                                    vertical-alignment: center;
-                                }
-                                Rectangle { horizontal-stretch: 1; }
-                                Text {
-                                    text: "⌄";
-                                    font-size: 12px;
-                                    color: Theme.text-faint;
-                                    vertical-alignment: center;
-                                }
-                            }
+                        Dropdown {
+                            options: Metrics.ram-intervals;
+                            current <=> Metrics.ram-interval-index;
+                            // Ô nằm gần đáy cửa sổ nên danh sách mở lên trên.
+                            drop-up: true;
+                            enabled: Shell.busy-action == "";
+                            changed(i) => { Metrics.ram-interval-changed(i); }
                         }
                     }
                 }
